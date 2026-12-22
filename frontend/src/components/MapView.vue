@@ -159,25 +159,33 @@ function renderCities() {
     const isMajor = majorIds.has(c.id)
     const isSel = c.id === selectedId
 
-    const marker = L.circleMarker([c.lat, c.lon], {
+    // 视觉小点（不参与交互，仅展示）
+    L.circleMarker([c.lat, c.lon], {
       radius: isSel ? 6 : isMajor ? 4 : 2.6,
       color: '#ffffff',
       weight: 1.2,
       fillColor: isSel ? '#ef4444' : isMajor ? '#334155' : '#64748b',
       fillOpacity: isSel ? 1 : isMajor ? 0.9 : 0.7,
-    })
+      interactive: false,
+    }).addTo(cityLayer!)
 
+    // 透明大热区（扩大点击响应范围，视觉不可见）
+    const hit = L.circleMarker([c.lat, c.lon], {
+      radius: 11,
+      stroke: false,
+      fillOpacity: 0,
+      interactive: true,
+    })
     const label = val != null ? `${c.name} ${val.toFixed(el.decimals)}${el.unit}` : c.name
-    marker.bindTooltip(label, {
+    hit.bindTooltip(label, {
       permanent: true,
       direction: 'right',
       className: 'city-label',
       offset: [4, 0],
       opacity: 1,
     })
-
-    marker.on('click', () => onCityClick(c))
-    marker.addTo(cityLayer!)
+    hit.on('click', () => onCityClick(c))
+    hit.addTo(cityLayer!)
   }
 }
 

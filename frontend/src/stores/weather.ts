@@ -146,6 +146,11 @@ export const useWeatherStore = defineStore('weather', () => {
     }
   }
 
+  /** 手动刷新：并行刷新全国总览与当前城市详情（供刷新按钮调用） */
+  async function refreshAll() {
+    await Promise.all([loadOverview(), loadCity(city.value)])
+  }
+
   /** 手动刷新实况（保留旧数据，标注更新中） */
   async function refreshNow() {
     if (refreshing.value) return
@@ -225,6 +230,7 @@ export const useWeatherStore = defineStore('weather', () => {
     loadOverview,
     overviewOf,
     loadCity,
+    refreshAll,
     refreshNow,
     startAutoRefresh,
     stopAutoRefresh,

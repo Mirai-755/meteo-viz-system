@@ -10,6 +10,7 @@ import { useWeatherStore } from '@/stores/weather'
 import MapView from './components/MapView.vue'
 import ElementSelector from './components/ElementSelector.vue'
 import DetailPanel from './components/DetailPanel.vue'
+import RefreshButton from './components/RefreshButton.vue'
 import type { ElementKey } from '@/config/elements'
 import type { CityInfo } from '@/types/weather'
 
@@ -60,14 +61,17 @@ function onSearchSelect(item: any) {
 
       <ElementSelector v-model="element" />
 
-      <div class="search">
-        <el-autocomplete
-          placeholder="搜索城市…"
-          :fetch-suggestions="searchSuggestions"
-          :trigger-on-focus="false"
-          clearable
-          @select="onSearchSelect"
-        />
+      <div class="topbar-right">
+        <div class="search">
+          <el-autocomplete
+            placeholder="搜索城市…"
+            :fetch-suggestions="searchSuggestions"
+            :trigger-on-focus="false"
+            clearable
+            @select="onSearchSelect"
+          />
+        </div>
+        <RefreshButton />
       </div>
     </header>
 
@@ -125,6 +129,11 @@ function onSearchSelect(item: any) {
   font-weight: 600;
   color: #1e293b;
   white-space: nowrap;
+}
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .search {
   width: 220px;
