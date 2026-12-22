@@ -92,7 +92,8 @@ function retry() {
 .detail-mask {
   position: absolute;
   inset: 0;
-  z-index: 40;
+  /* 需高于 topbar(1000) 与 Leaflet 地图，确保详情面板显示在所有浮层之上 */
+  z-index: 1200;
   background: rgba(15, 23, 42, 0.32);
   display: flex;
   justify-content: flex-end;

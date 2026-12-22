@@ -404,6 +404,9 @@ onBeforeUnmount(() => {
 .map-view {
   position: absolute;
   inset: 0;
+  /* 建立独立层叠上下文，把 Leaflet 内部 400~700 的高 z-index 面板隔离在地图内，
+     避免盖住上层的详情面板等浮层 */
+  z-index: 0;
   overflow: hidden;
   background: #e9eef3;
 }
