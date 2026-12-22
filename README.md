@@ -323,9 +323,9 @@ meteo-viz-system/
 ├── README.md            # 本方案（整体框架实现方案）
 ├── docs/                # 详细设计文档（后续补充：接口规范、数据模型、QC 规则）
 ├── frontend/            # 前端工程（Vue3+Vite+TS+ECharts，功能 F1–F8）✅ 已完成
-├── backend/             # 后端服务（网关、领域服务、接入与 QC）— 待开发
+├── backend/             # 后端服务（Express+TS：城市检索、实况/逐小时/逐日、双数据源）✅ 已完成
 ├── ingestion/           # 数据接入适配器与质控流水线 — 待开发
 └── deploy/              # Docker Compose / K8s 编排与 CI/CD — 待开发
 ```
 
-> 当前进度：前端已完成（见 `frontend/`，内置 Mock 可独立演示，联调时对接后端 `/api` 接口）；后端代理与数据接入为下一阶段工作。
+> 当前进度：前端已完成（见 `frontend/`，内置 Mock 可独立演示）；后端已完成（见 `backend/`，与前端 `/api` 接口完成对接，支持和风天气 API 与内置 Mock 双数据源、TTL 缓存、全国实况总览并发抓取，并可在生产模式静态托管前端构建产物实现单端口部署）；数据接入（ingestion）与部署编排（deploy）为下一阶段工作。

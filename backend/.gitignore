@@ -1,0 +1,22 @@
+# 依赖
+node_modules/
+
+# 构建产物
+dist/
+
+# TypeScript 增量编译缓存
+*.tsbuildinfo
+
+# 环境变量与凭据（API Key 只放本地 .env，严禁提交）
+.env
+.env.local
+.env.*.local
+
+# 日志
+*.log
+npm-debug.log*
+
+# 编辑器
+.vscode/
+.idea/
+.DS_Store

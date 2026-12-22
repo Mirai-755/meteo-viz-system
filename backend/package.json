@@ -1,0 +1,29 @@
+{
+  "name": "meteo-viz-backend",
+  "version": "0.9.0",
+  "private": true,
+  "type": "module",
+  "description": "气象要素可视化系统后端服务（Express + TypeScript）：城市检索、实况/逐小时/逐日天气，支持和风天气 API 与内置 Mock 双数据源",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "sync:cities": "node scripts/sync-cities.mjs"
+  },
+  "engines": {
+    "node": ">=18.18"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.10.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
