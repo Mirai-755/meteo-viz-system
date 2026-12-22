@@ -47,10 +47,12 @@ export class WeatherService {
     this.overviewConcurrency = config.overview.concurrency
   }
 
-  /** 单城市实况（带缓存） */
-  async getNow(locationId: string): Promise<WeatherNow> {
-    const cached = this.nowCache.get(locationId)
-    if (cached) return cached
+  /** 单城市实况（带缓存；force 时绕过缓存，用于手动刷新） */
+  async getNow(locationId: string, force = false): Promise<WeatherNow> {
+    if (!force) {
+      const cached = this.nowCache.get(locationId)
+      if (cached) return cached
+    }
     try {
       const value = await this.provider.getNow(locationId)
       this.nowCache.set(locationId, value)
@@ -60,10 +62,12 @@ export class WeatherService {
     }
   }
 
-  /** 逐小时预报（带缓存） */
-  async getHourly(locationId: string): Promise<HourlyItem[]> {
-    const cached = this.hourlyCache.get(locationId)
-    if (cached) return cached
+  /** 逐小时预报（带缓存；force 时绕过缓存） */
+  async getHourly(locationId: string, force = false): Promise<HourlyItem[]> {
+    if (!force) {
+      const cached = this.hourlyCache.get(locationId)
+      if (cached) return cached
+    }
     try {
       const value = await this.provider.getHourly(locationId)
       this.hourlyCache.set(locationId, value)
@@ -73,11 +77,13 @@ export class WeatherService {
     }
   }
 
-  /** 逐日预报（带缓存） */
-  async getDaily(locationId: string, days: number): Promise<DailyItem[]> {
+  /** 逐日预报（带缓存；force 时绕过缓存） */
+  async getDaily(locationId: string, days: number, force = false): Promise<DailyItem[]> {
     const key = `${locationId}:${days}`
-    const cached = this.dailyCache.get(key)
-    if (cached) return cached
+    if (!force) {
+      const cached = this.dailyCache.get(key)
+      if (cached) return cached
+    }
     try {
       const value = await this.provider.getDaily(locationId, days)
       this.dailyCache.set(key, value)
@@ -91,16 +97,19 @@ export class WeatherService {
    * 全国城市实况总览（带缓存 + 并发受限 + 部分失败容错）
    * 对已有实况缓存的城市直接复用，未命中部分并发抓取；
    * 单城市失败记录告警并跳过，不影响整体返回。
+   * force 时绕过总览缓存与逐城市实况缓存，全量重抓（用于手动刷新）。
    */
-  async getOverview(): Promise<WeatherNowMap> {
-    const cached = this.overviewCache.get('all')
-    if (cached) return cached
+  async getOverview(force = false): Promise<WeatherNowMap> {
+    if (!force) {
+      const cached = this.overviewCache.get('all')
+      if (cached) return cached
+    }
 
     const cities = cityStore.all
     const pending: string[] = []
     const map: WeatherNowMap = {}
     for (const city of cities) {
-      const hit = this.nowCache.get(city.id)
+      const hit = force ? undefined : this.nowCache.get(city.id)
       if (hit) {
         map[city.id] = hit
       } else {

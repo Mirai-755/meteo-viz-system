@@ -25,6 +25,16 @@ function dateSeed(cityId: string): number {
   return Number(cityId) * 31 + Number(day)
 }
 
+/**
+ * 实况数据种子：城市 + 分钟时间戳。
+ * 实况观测应随刷新更新，故按分钟变化（同一分钟内稳定，保证总览与单城市实况一致）；
+ * 逐小时/逐日预报仍用 dateSeed（当日稳定，预报不随分钟漂移）。
+ */
+function nowSeed(cityId: string): number {
+  const minute = Math.floor(Date.now() / 60000)
+  return Number(cityId) * 31 + minute
+}
+
 /** 城市基础温度：纬度越高越冷 */
 function baseTempOf(lat: number): number {
   return Math.round((35 - lat) * 0.9 - 8)
@@ -46,6 +56,18 @@ function diurnalTemp(base: number, hour: number, amp: number): number {
 
 const WIND_DIRS = ['北风', '东北风', '东风', '东南风', '南风', '西南风', '西风', '西北风']
 
+/** 冬季昼长粗略模型：纬度越高白昼越短，返回当地时间 HH:mm（与前端 mock 同算法） */
+function daylightTimes(lat: number): { sunrise: string; sunset: string } {
+  const rise = 6.5 + Math.max(0, lat - 20) * 0.04
+  const set = 18.0 - Math.max(0, lat - 20) * 0.05
+  const hhmm = (h: number) => {
+    const hh = Math.floor(h)
+    const mm = Math.round((h - hh) * 60)
+    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+  }
+  return { sunrise: hhmm(rise), sunset: hhmm(set) }
+}
+
 function resolveCity(locationId: string) {
   const city = cityStore.findById(locationId) ?? cityStore.findByName(locationId)
   if (!city) {
@@ -56,7 +78,7 @@ function resolveCity(locationId: string) {
 
 function genNow(locationId: string): WeatherNow {
   const city = resolveCity(locationId)
-  const rand = seededRandom(dateSeed(city.id))
+  const rand = seededRandom(nowSeed(city.id))
   const base = baseTempOf(city.lat)
   const hour = new Date().getHours()
   const temp = Math.round(diurnalTemp(base, hour, 4) * 10) / 10
@@ -107,6 +129,7 @@ function genDaily(locationId: string, days: number): DailyItem[] {
   const city = resolveCity(locationId)
   const rand = seededRandom(dateSeed(city.id) + 13)
   const base = baseTempOf(city.lat)
+  const { sunrise, sunset } = daylightTimes(city.lat)
   const items: DailyItem[] = []
   const today = new Date()
   for (let i = 0; i < days; i++) {
@@ -120,6 +143,8 @@ function genDaily(locationId: string, days: number): DailyItem[] {
       tempMinC: lo,
       textDay: pickWeather(rand, hi),
       textNight: pickWeather(rand, lo),
+      sunrise,
+      sunset,
       windDirDay: WIND_DIRS[Math.floor(rand() * WIND_DIRS.length)],
       windScaleDay: String(2 + Math.floor(rand() * 4)),
       precipMm: rand() > 0.6 ? Math.round(rand() * 8 * 10) / 10 : 0,

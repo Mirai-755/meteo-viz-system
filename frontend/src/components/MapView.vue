@@ -14,10 +14,14 @@ import ElementPlus from 'element-plus'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import { useWeatherStore } from '@/stores/weather'
 import { CITIES } from '@/config/cities'
+import { COUNTIES } from '@/config/counties'
 import { mapElementOf } from '@/config/mapVisual'
 import { DEFAULT_TILE_SOURCE } from '@/config/tiles'
-import { renderInterpRaster, RASTER_BOUNDS } from '@/utils/interpolate'
+import { RASTER_BOUNDS } from '@/utils/interpolate'
 import type { Station } from '@/utils/interpolate'
+import { windDirAngle } from '@/utils/windDir'
+import { renderInterpRasterAsync, disposeInterpWorker } from '@/utils/interpClient'
+import { RasterCanvasOverlay } from '@/utils/canvasOverlay'
 import CityPopup from './CityPopup.vue'
 import type { ElementKey } from '@/config/elements'
 import type { CityInfo, WeatherNow, WeatherNowMap } from '@/types/weather'
@@ -54,15 +58,31 @@ const ZOOM_STEPS: Array<{ maxZoom: number; perProvince: number }> = [
   { maxZoom: 8, perProvince: 8 },
 ]
 
+/** 插值站点全量（地级市真实观测 + 县级市派生值），供 buildStations 遍历 */
+const ALL_STATIONS: CityInfo[] = [...CITIES, ...COUNTIES]
+
+/**
+ * 县级市缩放阶梯：zoom 越大县级市越密（按所属地级市 adm2 分组，每组取前 N）。
+ * 全国视野（zoom≤7）不显示县级市，避免点位过密遮挡；放大到省市后逐级展开。
+ */
+const COUNTY_ZOOM_STEPS: Array<{ maxZoom: number; perAdm2: number }> = [
+  { maxZoom: 7, perAdm2: 0 },
+  { maxZoom: 8, perAdm2: 1 },
+  { maxZoom: 9, perAdm2: 3 },
+  { maxZoom: 10, perAdm2: 6 },
+  { maxZoom: 11, perAdm2: 12 },
+]
+
 let map: L.Map | null = null
 let southSeaMap: L.Map | null = null
 let tileLayer: L.TileLayer | null = null
-let overlay: L.ImageOverlay | null = null
+let overlay: RasterCanvasOverlay | null = null
 let cityLayer: L.LayerGroup | null = null
 let popup: L.Popup | null = null
 let popupApp: ReturnType<typeof createApp> | null = null
 let resizeObserver: ResizeObserver | null = null
 let tileErrorCount = 0
+let zoomRenderTimer: ReturnType<typeof setTimeout> | null = null
 
 const legend = ref<{ min: number; max: number; colors: string[]; unit: string; decimals: number; label: string } | null>(null)
 
@@ -108,44 +128,123 @@ function citiesForZoom(zoom: number): CityInfo[] {
   return result
 }
 
-/** 由总览数据构建插值站点 */
+/** 按缩放级别返回应显示的县级市（按所属地级市 adm2 分组，每组取前 N；zoom≤7 返回空） */
+function countiesForZoom(zoom: number): CityInfo[] {
+  let perAdm2 = Number.MAX_SAFE_INTEGER
+  for (const step of COUNTY_ZOOM_STEPS) {
+    if (zoom <= step.maxZoom) {
+      perAdm2 = step.perAdm2
+      break
+    }
+  }
+  if (perAdm2 === 0) return []
+  if (perAdm2 === Number.MAX_SAFE_INTEGER) return COUNTIES
+
+  const grouped = new Map<string, CityInfo[]>()
+  for (const c of COUNTIES) {
+    const arr = grouped.get(c.adm2)
+    if (arr) arr.push(c)
+    else grouped.set(c.adm2, [c])
+  }
+  const result: CityInfo[] = []
+  for (const arr of grouped.values()) result.push(...arr.slice(0, perAdm2))
+  return result
+}
+
+/**
+ * 城市点位 divIcon：把「图标（圆点/风向箭头）+ 常驻天气文字标签」合并进单个 DOM，
+ * 替代「视觉标记 + 透明热区 + permanent tooltip」三层结构，显著降低缩放时的 DOM 重建开销。
+ * 图标中心对齐经纬度点（iconSize 为 0，子元素绝对定位偏移），文字标签从图标右侧流出。
+ */
+interface CityPinOptions {
+  label: string
+  dotRadius?: number
+  dotFill?: string
+  dotOpacity?: number
+  arrowSize?: number
+  arrowAngle?: number
+  arrowStroke?: string
+}
+
+function cityPinIcon(opts: CityPinOptions): L.DivIcon {
+  let iconHtml = ''
+  let labelLeft = 7
+  if (opts.arrowSize != null) {
+    const angle = opts.arrowAngle ?? 0
+    const stroke = opts.arrowStroke ?? '#475569'
+    const s = opts.arrowSize
+    iconHtml =
+      `<svg class="pin-arrow" width="${s}" height="${s}" viewBox="0 0 16 16">` +
+      `<path d="M8 1 L14 13 L8 9 L2 13 Z" transform="rotate(${angle} 8 8)" fill="#ffffff" stroke="${stroke}" stroke-width="1.3" stroke-linejoin="round"/>` +
+      '</svg>'
+    labelLeft = Math.round(s / 2) + 3
+  } else {
+    const r = opts.dotRadius ?? 4
+    const fill = opts.dotFill ?? '#64748b'
+    const opacity = opts.dotOpacity ?? 0.7
+    iconHtml = `<span class="pin-dot" style="width:${r * 2}px;height:${r * 2}px;background:${fill};opacity:${opacity};"></span>`
+    labelLeft = r + 3
+  }
+  const html = `<div class="city-pin">${iconHtml}<span class="pin-label" style="left:${labelLeft}px">${opts.label}</span></div>`
+  return L.divIcon({
+    className: 'city-pin-icon',
+    html,
+    iconSize: [0, 0],
+  })
+}
+
+/** 由总览数据构建插值站点（地级市真实观测 + 县级市派生值，共同参与插值着色） */
 function buildStations(): Station[] {
   const el = curElement.value
   const st: Station[] = []
-  for (const c of CITIES) {
+  for (const c of ALL_STATIONS) {
     const now = props.overview[c.id]
     if (now) st.push({ lon: c.lon, lat: c.lat, value: el.get(now) })
   }
   return st
 }
 
-/** 更新插值覆盖层与图例（CPU 上色路径） */
-function updateOverlay() {
+/** 异步渲染序号：要素/数据快速切换时，丢弃过期的 worker 结果 */
+let rasterSeq = 0
+
+/** 更新插值覆盖层与图例（worker 异步渲染，主线程零阻塞） */
+async function updateOverlay() {
   if (!map) return
   const el = curElement.value
   const stations = buildStations()
   if (!stations.length) return
 
-  // 分辨率自适应容器 × devicePixelRatio（封顶 1600×1200）
+  const seq = ++rasterSeq
+
+  // 降分辨率（P1）：栅格只是半透明覆盖层，无需 DPR 放大；
+  // 固定上限 min(clientWidth, 960)，像素量较 DPR×2 降到约 1/4，DPR×3 降到约 1/9。
   const container = map.getContainer()
-  const dpr = window.devicePixelRatio || 1
-  const raster = renderInterpRaster(stations, el.colors, {
-    width: (container.clientWidth || 800) * dpr,
-    height: (container.clientHeight || 600) * dpr,
+  const clientW = container.clientWidth || 800
+  const clientH = container.clientHeight || 600
+  const width = Math.min(clientW, 960)
+  const height = Math.round(width * (clientH / clientW))
+
+  const result = await renderInterpRasterAsync(stations, el.colors, width, height).catch((e) => {
+    console.error('[interp] 栅格渲染失败', e)
+    return null
   })
-  if (!raster) return
-  const url = raster.canvas.toDataURL('image/png')
+  if (!result || seq !== rasterSeq) return // 过期结果直接丢弃
+
   const bounds = L.latLngBounds(
     [RASTER_BOUNDS.south, RASTER_BOUNDS.west],
     [RASTER_BOUNDS.north, RASTER_BOUNDS.east],
   )
   if (overlay) {
-    overlay.setUrl(url)
+    overlay.setBitmap(result.bitmap)
     overlay.setBounds(bounds)
   } else {
-    overlay = L.imageOverlay(url, bounds, { opacity: 0.9, interactive: false }).addTo(map)
+    overlay = new RasterCanvasOverlay(bounds).setBitmap(result.bitmap).addTo(map)
   }
-  legend.value = { min: raster.min, max: raster.max, colors: el.colors, unit: el.unit, decimals: el.decimals, label: el.label }
+  // 图例标注：要素配置了 legendDomain 时固定显示该上下界（色带映射仍为动态压缩）；
+  // 否则显示插值场的实际数据区间。
+  const legendMin = el.legendDomain ? el.legendDomain[0] : result.min
+  const legendMax = el.legendDomain ? el.legendDomain[1] : result.max
+  legend.value = { min: legendMin, max: legendMax, colors: el.colors, unit: el.unit, decimals: el.decimals, label: el.label }
 }
 
 /** 渲染城市点位与名称标签（按缩放级别控制城市数量，避免低缩放卡顿） */
@@ -167,34 +266,68 @@ function renderCities() {
     const val = now ? el.get(now) : null
     const isMajor = majorIds.has(c.id)
     const isSel = c.id === selectedId
-
-    // 视觉小点（不参与交互，仅展示）
-    L.circleMarker([c.lat, c.lon], {
-      radius: isSel ? 6 : isMajor ? 4 : 2.6,
-      color: '#ffffff',
-      weight: 1.2,
-      fillColor: isSel ? '#ef4444' : isMajor ? '#334155' : '#64748b',
-      fillOpacity: isSel ? 1 : isMajor ? 0.9 : 0.7,
-      interactive: false,
-    }).addTo(cityLayer!)
-
-    // 透明大热区（扩大点击响应范围，视觉不可见）
-    const hit = L.circleMarker([c.lat, c.lon], {
-      radius: 11,
-      stroke: false,
-      fillOpacity: 0,
-      interactive: true,
-    })
     const label = val != null ? `${c.name} ${val.toFixed(el.decimals)}${el.unit}` : c.name
-    hit.bindTooltip(label, {
-      permanent: true,
-      direction: 'right',
-      className: 'city-label',
-      offset: [4, 0],
-      opacity: 1,
+
+    // 单个 divIcon 承载「图标 + 常驻标签」，点击进详情（无独立 tooltip / 热区）
+    const icon =
+      el.key === 'wind' && now
+        ? cityPinIcon({
+            label,
+            arrowSize: 18,
+            arrowAngle: windDirAngle(now.windDir),
+            arrowStroke: isSel ? '#dc2626' : '#475569',
+          })
+        : cityPinIcon({
+            label,
+            dotRadius: isSel ? 7 : isMajor ? 5 : 4,
+            dotFill: isSel ? '#ef4444' : isMajor ? '#334155' : '#64748b',
+            dotOpacity: isSel ? 1 : isMajor ? 0.9 : 0.7,
+          })
+
+    L.marker([c.lat, c.lon], {
+      icon,
+      interactive: true,
+      zIndexOffset: isSel ? 1000 : 0,
     })
-    hit.on('click', () => onCityClick(c))
-    hit.addTo(cityLayer!)
+      .on('click', () => onCityClick(c))
+      .addTo(cityLayer!)
+  }
+
+  // 县级市点位（zoom≥8 才显示，按所属地级市密度控制；无 hover，仅点击进详情）
+  const counties = countiesForZoom(zoom)
+  const selCounty = COUNTIES.find((c) => c.id === selectedId)
+  if (selCounty && !counties.some((c) => c.id === selectedId)) counties.push(selCounty)
+
+  for (const c of counties) {
+    const now = props.overview[c.id]
+    if (!now) continue
+    const val = el.get(now)
+    const isSel = c.id === selectedId
+    const label = `${c.name} ${val.toFixed(el.decimals)}${el.unit}`
+
+    // 单个 divIcon 承载「图标 + 常驻标签」，点击进详情（无独立 tooltip）
+    const icon =
+      el.key === 'wind'
+        ? cityPinIcon({
+            label,
+            arrowSize: 14,
+            arrowAngle: windDirAngle(now.windDir),
+            arrowStroke: isSel ? '#dc2626' : '#475569',
+          })
+        : cityPinIcon({
+            label,
+            dotRadius: isSel ? 6 : 2.6,
+            dotFill: isSel ? '#ef4444' : '#64748b',
+            dotOpacity: isSel ? 1 : 0.7,
+          })
+
+    L.marker([c.lat, c.lon], {
+      icon,
+      interactive: true,
+      zIndexOffset: isSel ? 1000 : 0,
+    })
+      .on('click', () => onCityClick(c))
+      .addTo(cityLayer!)
   }
 }
 
@@ -317,8 +450,21 @@ function resetView() {
   map?.setView(INIT_CENTER, INIT_ZOOM)
 }
 
+/** 取消待执行的点位重建（缩放动画开始/中途，避免打断流畅缩放） */
+function cancelZoomRender() {
+  if (zoomRenderTimer !== null) {
+    clearTimeout(zoomRenderTimer)
+    zoomRenderTimer = null
+  }
+}
+
+/** 缩放结束：防抖重建点位。快速连续缩放时合并为一次，避免反复 clearLayers 重建 DOM */
 function onZoomChange() {
-  renderCities()
+  cancelZoomRender()
+  zoomRenderTimer = setTimeout(() => {
+    zoomRenderTimer = null
+    renderCities()
+  }, 120)
 }
 
 onMounted(() => {
@@ -353,6 +499,7 @@ onMounted(() => {
   renderCities()
 
   map.on('zoomend', onZoomChange)
+  map.on('zoomstart', cancelZoomRender)
 
   resizeObserver = new ResizeObserver(() => map?.invalidateSize())
   resizeObserver.observe(mapEl.value)
@@ -381,8 +528,10 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  cancelZoomRender()
   popupApp?.unmount()
   popupApp = null
+  disposeInterpWorker()
   resizeObserver?.disconnect()
   southSeaMap?.remove()
   southSeaMap = null
@@ -512,7 +661,34 @@ onBeforeUnmount(() => {
 }
 
 /* Leaflet 动态 DOM（地图容器内），需 :deep 穿透 scoped */
-:deep(.city-label) {
+:deep(.city-pin-icon) {
+  background: transparent;
+  border: none;
+}
+:deep(.city-pin) {
+  position: relative;
+  width: 0;
+  height: 0;
+}
+:deep(.pin-dot) {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1.2px solid #ffffff;
+  box-sizing: border-box;
+}
+:deep(.pin-arrow) {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+}
+:deep(.pin-label) {
+  position: absolute;
+  top: 0;
+  transform: translateY(-50%);
   background: rgba(255, 255, 255, 0.9);
   border: none;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
@@ -522,9 +698,6 @@ onBeforeUnmount(() => {
   color: #1f2937;
   font-weight: 500;
   white-space: nowrap;
-}
-:deep(.city-label::before) {
-  display: none;
 }
 :deep(.city-weather-popup .leaflet-popup-content-wrapper) {
   background: transparent;

@@ -86,6 +86,10 @@ export interface DailyItem {
   textDay: string
   /** 夜间天气现象 */
   textNight: string
+  /** 日出时间（当地时间 HH:mm） */
+  sunrise: string
+  /** 日落时间（当地时间 HH:mm） */
+  sunset: string
   /** 白天风向 */
   windDirDay: string
   /** 白天风力等级 */

@@ -18,6 +18,7 @@ import { getWeatherDaily, getWeatherHourly, getWeatherNow, getAllCitiesNow } fro
 import { searchCities as apiSearchCities } from '@/api/city'
 import { CITIES } from '@/config/cities'
 import { resolveRefreshMs, fmtHour, fmtDateLabel } from '@/utils/format'
+import { deriveCountyNowMap } from '@/utils/deriveCounties'
 
 const FAVORITES_KEY = 'meteo:favorites'
 
@@ -67,6 +68,17 @@ export const useWeatherStore = defineStore('weather', () => {
   /** 实况（当前城市） */
   const now = computed<WeatherNow | null>(() => nowData.value?.now ?? null)
 
+  /**
+   * 地图可视化所用的全量实况场：地级市真实观测 + 县级市派生值。
+   * 县级市无独立观测，其值从地级市观测场高斯核插值派生（零新增上游调用），
+   * 供地图点位着色与插值栅格共同使用。
+   */
+  const overviewWithCounties = computed<WeatherNowMap>(() => {
+    const base = overview.value
+    const counties = deriveCountyNowMap(base)
+    return { ...base, ...counties }
+  })
+
   /** 由逐小时数据派生的趋势序列（供图表使用） */
   const trendSeries = computed<TrendSeries>(() => {
     const items = hourly.value
@@ -102,13 +114,13 @@ export const useWeatherStore = defineStore('weather', () => {
     return apiSearchCities(q)
   }
 
-  /** 加载全国城市实况总览（地图着色用，应用启动时调用一次） */
-  async function loadOverview() {
+  /** 加载全国城市实况总览（地图着色用，应用启动时调用一次；force 时绕过服务端缓存） */
+  async function loadOverview(force = false) {
     if (overviewLoading.value) return
     overviewLoading.value = true
     overviewError.value = ''
     try {
-      overview.value = await getAllCitiesNow()
+      overview.value = await getAllCitiesNow(force)
     } catch (e) {
       overviewError.value = e instanceof Error ? e.message : '总览数据加载失败'
     } finally {
@@ -121,16 +133,16 @@ export const useWeatherStore = defineStore('weather', () => {
     return overview.value[id]
   }
 
-  /** 加载（或切换）城市：并行拉取实况、逐小时、逐日 */
-  async function loadCity(c: CityInfo) {
+  /** 加载（或切换）城市：并行拉取实况、逐小时、逐日（force 时绕过服务端缓存） */
+  async function loadCity(c: CityInfo, force = false) {
     city.value = c
     loading.value = true
     error.value = ''
     try {
       const [nowRes, hourlyRes, dailyRes] = await Promise.all([
-        getWeatherNow(c),
-        getWeatherHourly(c),
-        getWeatherDaily(c),
+        getWeatherNow(c, force),
+        getWeatherHourly(c, force),
+        getWeatherDaily(c, force),
       ])
       nowData.value = nowRes
       hourly.value = hourlyRes
@@ -142,17 +154,17 @@ export const useWeatherStore = defineStore('weather', () => {
     }
   }
 
-  /** 手动刷新：并行刷新全国总览与当前城市详情（供刷新按钮调用） */
+  /** 手动刷新：强制绕过服务端缓存，并行刷新全国总览与当前城市详情（供刷新按钮调用） */
   async function refreshAll() {
-    await Promise.all([loadOverview(), loadCity(city.value)])
+    await Promise.all([loadOverview(true), loadCity(city.value, true)])
   }
 
-  /** 手动刷新实况（保留旧数据，标注更新中） */
+  /** 手动刷新实况（保留旧数据，标注更新中；绕过服务端缓存） */
   async function refreshNow() {
     if (refreshing.value) return
     refreshing.value = true
     try {
-      const res = await getWeatherNow(city.value)
+      const res = await getWeatherNow(city.value, true)
       nowData.value = res
     } catch (e) {
       error.value = e instanceof Error ? e.message : '刷新失败'
@@ -202,6 +214,7 @@ export const useWeatherStore = defineStore('weather', () => {
     overviewError,
     // getters
     now,
+    overviewWithCounties,
     trendSeries,
     tempRange24h,
     dailyLabels,

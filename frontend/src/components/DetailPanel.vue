@@ -24,6 +24,12 @@ const forecastTab = ref('hourly')
 // 保证与地图小卡片（同为 overview 数据源）的预览信息一致、即时可见。
 const previewNow = computed(() => store.now ?? store.overviewOf(store.city.id) ?? null)
 
+// 今日日出日落（取逐日预报首条），供实况图标按当地日出日落判断昼夜
+const todaySun = computed(() => {
+  const d = store.daily[0]
+  return d ? { sunrise: d.sunrise, sunset: d.sunset } : { sunrise: '', sunset: '' }
+})
+
 function retry() {
   store.loadCity(store.city)
 }
@@ -55,7 +61,21 @@ function retry() {
           :temp-max="store.tempRange24h.max"
           :temp-min="store.tempRange24h.min"
           :refreshing="store.refreshing"
+          :sunrise="todaySun.sunrise"
+          :sunset="todaySun.sunset"
         />
+
+        <div class="card section">
+          <h3 class="section-title">天气预报</h3>
+          <el-tabs v-model="forecastTab">
+            <el-tab-pane label="逐小时预报" name="hourly">
+              <HourlyPanel :items="store.hourly" :daily="store.daily" />
+            </el-tab-pane>
+            <el-tab-pane label="逐日预报（7 天）" name="daily">
+              <DailyPanel :items="store.daily" />
+            </el-tab-pane>
+          </el-tabs>
+        </div>
 
         <div class="card section">
           <h3 class="section-title">要素趋势 · 未来 24 小时</h3>
@@ -71,18 +91,6 @@ function retry() {
             <h3 class="section-title">风速风向</h3>
             <WindChart :data="store.trendSeries" />
           </div>
-        </div>
-
-        <div class="card section">
-          <h3 class="section-title">天气预报</h3>
-          <el-tabs v-model="forecastTab">
-            <el-tab-pane label="逐小时预报" name="hourly">
-              <HourlyPanel :items="store.hourly" />
-            </el-tab-pane>
-            <el-tab-pane label="逐日预报（7 天）" name="daily">
-              <DailyPanel :items="store.daily" />
-            </el-tab-pane>
-          </el-tabs>
         </div>
       </div>
     </div>

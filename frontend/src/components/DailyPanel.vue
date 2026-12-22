@@ -3,8 +3,9 @@
  * 逐日预报：未来 7 天列表，含白天/夜间天气、温度区间条、风向风力与降水量。
  */
 import { computed } from 'vue'
-import { getWeatherIcon } from '@/utils/weatherIcon'
+import WeatherIcon from './WeatherIcon.vue'
 import { fmtDateLabel, isToday } from '@/utils/format'
+import { windDirAngle } from '@/utils/windDir'
 import type { DailyItem } from '@/types/weather'
 
 const props = defineProps<{ items: DailyItem[] }>()
@@ -35,8 +36,14 @@ function dateLabel(date: string): string {
       <div v-for="d in items" :key="d.fxDate" class="daily-row">
         <div class="daily-date">{{ dateLabel(d.fxDate) }}</div>
         <div class="daily-weather">
-          <el-icon :size="22"><component :is="getWeatherIcon(d.textDay)" /></el-icon>
-          <span class="daily-text">{{ d.textDay }} / {{ d.textNight }}</span>
+          <span class="daily-phase">
+            <WeatherIcon :text="d.textDay" mode="day" :size="20" />
+            <span class="daily-text">{{ d.textDay }}</span>
+          </span>
+          <span class="daily-phase">
+            <WeatherIcon :text="d.textNight" mode="night" :size="20" />
+            <span class="daily-text">{{ d.textNight }}</span>
+          </span>
         </div>
         <div class="daily-tempbar">
           <div class="tempbar-track">
@@ -48,7 +55,23 @@ function dateLabel(date: string): string {
           </div>
         </div>
         <div class="daily-wind">
-          {{ d.windDirDay }} {{ d.windScaleDay }}级
+          <svg
+            class="wind-arrow"
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            aria-hidden="true"
+            :style="{ transform: `rotate(${windDirAngle(d.windDirDay)}deg)` }"
+          >
+            <path
+              d="M8 1 L14 13 L8 9 L2 13 Z"
+              fill="currentColor"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span>{{ d.windDirDay }} {{ d.windScaleDay }}级</span>
           <span v-if="d.precipMm > 0" class="daily-precip">· 降水 {{ d.precipMm }}mm</span>
         </div>
       </div>
@@ -63,7 +86,7 @@ function dateLabel(date: string): string {
 }
 .daily-row {
   display: grid;
-  grid-template-columns: 96px 1fr 180px 1fr;
+  grid-template-columns: 128px 168px 1fr 122px;
   align-items: center;
   gap: 16px;
   padding: 12px 4px;
@@ -74,16 +97,24 @@ function dateLabel(date: string): string {
 }
 .daily-date {
   font-weight: 600;
+  white-space: nowrap;
 }
 .daily-weather {
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 14px;
+}
+.daily-phase {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   color: #ffb03a;
 }
 .daily-text {
   color: var(--text-primary);
   font-size: 13px;
+  white-space: nowrap;
 }
 .daily-tempbar {
   display: flex;
@@ -110,9 +141,18 @@ function dateLabel(date: string): string {
   justify-content: space-between;
 }
 .daily-wind {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 2px 4px;
   font-size: 13px;
   color: var(--text-secondary);
   text-align: right;
+}
+.wind-arrow {
+  flex-shrink: 0;
+  color: #409eff;
 }
 .daily-precip {
   color: #409eff;
@@ -127,6 +167,9 @@ function dateLabel(date: string): string {
   }
   .daily-wind {
     display: none;
+  }
+  .daily-weather {
+    flex-wrap: wrap;
   }
 }
 </style>

@@ -87,16 +87,6 @@ const option = computed(() => ({
       data: props.data.pressure,
       itemStyle: { color: SERIES_COLORS.pressure },
     },
-    {
-      name: '风速',
-      type: 'line' as const,
-      smooth: true,
-      symbol: 'circle',
-      symbolSize: 4,
-      yAxisIndex: 0,
-      data: props.data.wind,
-      itemStyle: { color: SERIES_COLORS.wind },
-    },
   ],
 }))
 </script>

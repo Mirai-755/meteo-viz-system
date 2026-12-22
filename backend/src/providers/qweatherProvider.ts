@@ -51,6 +51,8 @@ interface QwDailyResp {
     tempMin: string
     textDay: string
     textNight: string
+    sunrise: string
+    sunset: string
     windDirDay: string
     windScaleDay: string
     precip: string
@@ -230,6 +232,8 @@ export class QWeatherProvider implements WeatherProvider {
       tempMinC: num(d.tempMin),
       textDay: d.textDay,
       textNight: d.textNight,
+      sunrise: d.sunrise,
+      sunset: d.sunset,
       windDirDay: d.windDirDay,
       windScaleDay: d.windScaleDay,
       precipMm: num(d.precip),

@@ -21,6 +21,9 @@ export interface MapElement {
   colors: string[]
   /** 从实况取值 */
   get: (now: WeatherNow) => number
+  /** 图例显示固定上下界 [min, max]（可选）：仅固定图例的标注数字，不影响色带映射；
+   *  色带仍按数据动态压缩（auto-range，与温度一致）。缺省时图例显示实际数据区间。 */
+  legendDomain?: [number, number]
 }
 
 export const MAP_ELEMENTS: MapElement[] = [
@@ -31,8 +34,8 @@ export const MAP_ELEMENTS: MapElement[] = [
     icon: 'Sunny',
     decimals: 0,
     colors: [
-      '#2c2c9e', '#3b5bdb', '#4c6ef5', '#3b82f6', '#0ea5e9', '#22d3ee', '#2dd4bf',
-      '#84cc16', '#a3e635', '#facc15', '#fbbf24', '#fb923c', '#f97316', '#dc2626',
+      '#DAA7CF', '#892E70', '#6E1098', '#7E429C', '#2A297B', '#2D54A3', '#1D67A3',
+      '#488ABB', '#2C8A6F', '#779E44', '#D2B537', '#E16D24', '#96280D', '#460F01',
     ],
     get: (n) => n.tempC,
   },
@@ -47,6 +50,7 @@ export const MAP_ELEMENTS: MapElement[] = [
       '#3b82f6', '#2563eb', '#1d4ed8', '#1e40af', '#1e3a8a', '#172554',
     ],
     get: (n) => n.humidityPct,
+    legendDomain: [0, 100],
   },
   {
     key: 'pressure',

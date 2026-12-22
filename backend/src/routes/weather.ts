@@ -15,22 +15,27 @@ function resolveCity(location: string): CityInfo {
   return city
 }
 
+/** 解析 force 参数：手动刷新时传 force=1，绕过服务端 TTL 缓存 */
+function isForce(query: unknown): boolean {
+  return String(query ?? '') === '1' || String(query ?? '') === 'true'
+}
+
 export function weatherRouter(service: WeatherService): Router {
   const router = Router()
 
   router.get('/now', async (req, res, next) => {
     try {
       const city = resolveCity(String(req.query.location ?? ''))
-      const now = await service.getNow(city.id)
+      const now = await service.getNow(city.id, isForce(req.query.force))
       res.json(ok({ cityId: city.id, cityName: city.name, now }))
     } catch (e) {
       next(e)
     }
   })
 
-  router.get('/overview', async (_req, res, next) => {
+  router.get('/overview', async (req, res, next) => {
     try {
-      const map = await service.getOverview()
+      const map = await service.getOverview(isForce(req.query.force))
       res.json(ok(map))
     } catch (e) {
       next(e)
@@ -40,7 +45,7 @@ export function weatherRouter(service: WeatherService): Router {
   router.get('/hourly', async (req, res, next) => {
     try {
       const city = resolveCity(String(req.query.location ?? ''))
-      const items = await service.getHourly(city.id)
+      const items = await service.getHourly(city.id, isForce(req.query.force))
       res.json(ok({ location: city.id, items }))
     } catch (e) {
       next(e)
@@ -52,7 +57,7 @@ export function weatherRouter(service: WeatherService): Router {
       const city = resolveCity(String(req.query.location ?? ''))
       const daysRaw = Number(req.query.days ?? 7)
       const days = Number.isFinite(daysRaw) ? Math.min(Math.max(Math.trunc(daysRaw), 1), 7) : 7
-      const items = await service.getDaily(city.id, days)
+      const items = await service.getDaily(city.id, days, isForce(req.query.force))
       res.json(ok({ location: city.id, items }))
     } catch (e) {
       next(e)

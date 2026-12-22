@@ -2,13 +2,12 @@
 /**
  * 悬浮天气标签：点击地图城市后浮现，可点击右上角 × 关闭，可进入详细预报。
  */
-import { computed } from 'vue'
 import { Close, ArrowRight } from '@element-plus/icons-vue'
 import type { CityInfo, WeatherNow } from '@/types/weather'
-import { getWeatherIcon } from '@/utils/weatherIcon'
+import WeatherIcon from './WeatherIcon.vue'
 import { fmtWithUnit } from '@/utils/format'
 
-const props = defineProps<{
+defineProps<{
   city: CityInfo
   now: WeatherNow | null
 }>()
@@ -17,8 +16,6 @@ const emit = defineEmits<{
   (e: 'close'): void
   (e: 'detail'): void
 }>()
-
-const weatherIcon = computed(() => getWeatherIcon(props.now?.text ?? ''))
 </script>
 
 <template>
@@ -34,7 +31,7 @@ const weatherIcon = computed(() => getWeatherIcon(props.now?.text ?? ''))
       </div>
 
       <div class="popup-main">
-        <el-icon class="popup-icon" :size="44"><component :is="weatherIcon" /></el-icon>
+        <WeatherIcon class="popup-icon" :text="now.text" :size="44" />
         <div class="popup-temp">{{ now.tempC.toFixed(1) }}<span class="popup-unit">℃</span></div>
         <div class="popup-feel">体感 {{ now.feelsLikeC.toFixed(1) }}℃</div>
       </div>

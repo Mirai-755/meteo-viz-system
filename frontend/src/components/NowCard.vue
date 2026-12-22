@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { WeatherNow } from '@/types/weather'
-import { getWeatherIcon } from '@/utils/weatherIcon'
+import WeatherIcon from './WeatherIcon.vue'
 import { fmtWithUnit, fmtShortTime, kmh2ms } from '@/utils/format'
 
 const props = defineProps<{
@@ -10,9 +10,11 @@ const props = defineProps<{
   tempMax: number | null
   tempMin: number | null
   refreshing: boolean
+  /** 日出时间（当地时间 HH:mm），用于实况图标按日出日落判断昼夜 */
+  sunrise?: string
+  /** 日落时间（当地时间 HH:mm） */
+  sunset?: string
 }>()
-
-const weatherIcon = computed(() => getWeatherIcon(props.now.text))
 
 const cards = computed(() => [
   {
@@ -35,7 +37,7 @@ const cards = computed(() => [
   },
   {
     icon: 'Drizzling',
-    label: '降水',
+    label: '当前降水',
     value: fmtWithUnit(props.now.precipMm, 'mm', 1),
     sub: '',
   },
@@ -43,6 +45,12 @@ const cards = computed(() => [
     icon: 'View',
     label: '能见度',
     value: fmtWithUnit(props.now.visKm, 'km', 1),
+    sub: '',
+  },
+  {
+    icon: 'Sunny',
+    label: '体感温度',
+    value: fmtWithUnit(props.now.feelsLikeC, '℃', 1),
     sub: '',
   },
 ])
@@ -56,20 +64,20 @@ const cards = computed(() => [
         <span v-if="refreshing" class="refreshing-tag">更新中…</span>
       </div>
       <div class="now-body">
-        <el-icon class="now-icon" :size="72"><component :is="weatherIcon" /></el-icon>
+        <WeatherIcon class="now-icon" :text="now.text" :sunrise="sunrise" :sunset="sunset" :size="72" />
         <div class="now-temp-block">
           <span class="now-temp">{{ now.tempC.toFixed(1) }}</span>
           <span class="now-temp-unit">℃</span>
         </div>
         <div class="now-info">
           <div class="now-text">{{ now.text }}</div>
-          <div class="now-sub">
-            体感 {{ now.feelsLikeC.toFixed(1) }}℃
-            <template v-if="tempMax !== null && tempMin !== null">
-              · {{ tempMin.toFixed(0) }}℃ ~ {{ tempMax.toFixed(0) }}℃
-            </template>
-          </div>
+          
         </div>
+      </div>
+      <div class="now-sub">
+            <template v-if="tempMax !== null && tempMin !== null">
+              {{ tempMin.toFixed(0) }}℃ ~ {{ tempMax.toFixed(0) }}℃
+            </template>
       </div>
       <div class="now-update">更新于 {{ fmtShortTime(now.updateTime) }}</div>
     </div>
@@ -152,7 +160,7 @@ const cards = computed(() => [
   font-weight: 600;
 }
 .now-sub {
-  font-size: 13px;
+  font-size: 18px;
   color: var(--text-secondary);
 }
 .now-update {

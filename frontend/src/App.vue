@@ -13,11 +13,13 @@ import DetailPanel from './components/DetailPanel.vue'
 import RefreshButton from './components/RefreshButton.vue'
 import type { ElementKey } from '@/config/elements'
 import type { CityInfo } from '@/types/weather'
+import { cityLabel } from '@/utils/cityName'
 
 const store = useWeatherStore()
 
 const element = ref<ElementKey>('temp')
 const showDetail = ref(false)
+const searchKeyword = ref('')
 
 onMounted(() => {
   store.loadOverview()
@@ -35,28 +37,32 @@ function closeDetail() {
   showDetail.value = false
 }
 
-// 城市搜索（顶部右上角）
-async function searchSuggestions(q: string, cb: (list: any[]) => void) {
+// 城市搜索（顶部右上角）：返回 Promise 建议列表（Element Plus 推荐方式）
+async function searchSuggestions(q: string): Promise<any[]> {
   const kw = q.trim()
-  if (!kw) return cb([])
+  if (!kw) return []
   const cities = await store.searchCities(kw)
-  cb(cities.map((c) => ({ value: `${c.name} · ${c.adm1}`, city: c })))
+  return cities.map((c) => ({ value: cityLabel(c), city: c }))
 }
 
 function onSearchSelect(item: any) {
-  if (item?.city) onCityClick(item.city)
+  if (!item?.city) return
+  searchKeyword.value = ''
+  onCityClick(item.city)
+  // 选中后打开详细预报面板，让搜索结果有明确反馈
+  showDetail.value = true
 }
 </script>
 
 <template>
   <div class="app">
-    <MapView :element="element" :overview="store.overview" @city-click="onCityClick" @detail="openDetail" />
+    <MapView :element="element" :overview="store.overviewWithCounties" @city-click="onCityClick" @detail="openDetail" />
 
     <!-- 顶部：品牌 + 要素选择条 + 搜索 -->
     <header class="topbar">
       <div class="brand">
         <span class="brand-dot" />
-        <span class="brand-name">气象要素可视化</span>
+        <span class="brand-name">天气查询系统</span>
       </div>
 
       <ElementSelector v-model="element" />
@@ -64,6 +70,7 @@ function onSearchSelect(item: any) {
       <div class="topbar-right">
         <div class="search">
           <el-autocomplete
+            v-model="searchKeyword"
             placeholder="搜索城市…"
             :fetch-suggestions="searchSuggestions"
             :trigger-on-focus="false"

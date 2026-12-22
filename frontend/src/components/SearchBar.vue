@@ -147,7 +147,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 12px 16px;
+  padding: 16px 16px;
   background: var(--card-bg);
   border-radius: var(--radius);
   box-shadow: var(--shadow);

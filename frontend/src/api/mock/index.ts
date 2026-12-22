@@ -14,9 +14,14 @@ import type {
   WeatherNow,
 } from '@/types/weather'
 import { CITIES } from '@/config/cities'
+import { COUNTIES } from '@/config/counties'
+import { stripAdminSuffix } from '@/utils/cityName'
 
-/** 内置城市库（兼容旧引用，实际数据见 config/cities.ts） */
+/** 内置城市库（兼容旧引用，实际数据见 config/cities.ts，仅地级市，供全国总览着色） */
 export const MOCK_CITIES = CITIES
+
+/** 全量可搜索城市（地级市 + 县级市），供搜索候选与详情生成 */
+const ALL_CITIES: CityInfo[] = [...CITIES, ...COUNTIES]
 
 /** 简单可复现伪随机（mulberry32），以城市 id + 日期为种子 */
 function seededRandom(seed: number): () => number {
@@ -33,6 +38,15 @@ function seededRandom(seed: number): () => number {
 function dateSeed(cityId: string): number {
   const day = new Date().toISOString().slice(0, 10).replace(/-/g, '')
   return Number(cityId) * 31 + Number(day)
+}
+
+/**
+ * 实况数据种子：城市 + 分钟时间戳（与后端 mockProvider 一致）。
+ * 实况随刷新更新（同一分钟内稳定），逐小时/逐日仍用 dateSeed（当日稳定）。
+ */
+function nowSeed(cityId: string): number {
+  const minute = Math.floor(Date.now() / 60000)
+  return Number(cityId) * 31 + minute
 }
 
 /** 城市基础温度：纬度越高越冷（12 月冬季） */
@@ -56,13 +70,25 @@ function diurnalTemp(base: number, hour: number, amp: number): number {
   return base + amp * Math.cos(phase)
 }
 
+/** 冬季昼长粗略模型：纬度越高白昼越短，返回当地时间 HH:mm（与后端 mock 同算法） */
+function daylightTimes(lat: number): { sunrise: string; sunset: string } {
+  const rise = 6.5 + Math.max(0, lat - 20) * 0.04
+  const set = 18.0 - Math.max(0, lat - 20) * 0.05
+  const hhmm = (h: number) => {
+    const hh = Math.floor(h)
+    const mm = Math.round((h - hh) * 60)
+    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+  }
+  return { sunrise: hhmm(rise), sunset: hhmm(set) }
+}
+
 function findCity(id: string): CityInfo {
-  return MOCK_CITIES.find((c) => c.id === id) ?? MOCK_CITIES[0]
+  return ALL_CITIES.find((c) => c.id === id) ?? MOCK_CITIES[0]
 }
 
 /** 生成单个城市的实况数据（纯函数、不含网络延迟，供 getNow 与 getAllNow 共用） */
 function genNow(city: CityInfo): WeatherNow {
-  const rand = seededRandom(dateSeed(city.id))
+  const rand = seededRandom(nowSeed(city.id))
   const base = baseTempOf(city)
   const hour = new Date().getHours()
   const temp = Math.round(diurnalTemp(base, hour, 4) * 10) / 10
@@ -103,9 +129,31 @@ export const mockApi: MockApi = {
     await delay(180)
     const kw = q.trim()
     if (!kw) return []
-    return MOCK_CITIES.filter(
-      (c) => c.name.includes(kw) || c.adm1.includes(kw) || c.adm2.includes(kw),
-    )
+    const kwNorm = stripAdminSuffix(kw)
+    const kwLower = kw.toLowerCase()
+    const starts: CityInfo[] = []
+    const contains: CityInfo[] = []
+    for (const c of ALL_CITIES) {
+      const name = c.name
+      const nameLower = name.toLowerCase()
+      const nameNorm = stripAdminSuffix(name)
+      if (
+        nameLower.startsWith(kwLower) ||
+        (kwNorm !== '' && nameNorm.startsWith(kwNorm)) ||
+        c.adm1.startsWith(kw)
+      ) {
+        starts.push(c)
+      } else if (
+        name.includes(kw) ||
+        (kwNorm !== '' && nameNorm.includes(kwNorm)) ||
+        c.adm1.includes(kw) ||
+        c.adm2.includes(kw)
+      ) {
+        contains.push(c)
+      }
+      if (starts.length >= 50) break
+    }
+    return [...starts, ...contains].slice(0, 50)
   },
 
   async getNow(id) {
@@ -154,6 +202,7 @@ export const mockApi: MockApi = {
     const city = findCity(id)
     const rand = seededRandom(dateSeed(id) + 13)
     const base = baseTempOf(city)
+    const { sunrise, sunset } = daylightTimes(city.lat)
     const items: DailyItem[] = []
     const today = new Date()
     for (let i = 0; i < 7; i++) {
@@ -168,6 +217,8 @@ export const mockApi: MockApi = {
         tempMinC: lo,
         textDay: pickWeather(rand, hi),
         textNight: pickWeather(rand, lo),
+        sunrise,
+        sunset,
         windDirDay: dirs[Math.floor(rand() * dirs.length)],
         windScaleDay: String(2 + Math.floor(rand() * 4)),
         precipMm: rand() > 0.6 ? Math.round(rand() * 8 * 10) / 10 : 0,
