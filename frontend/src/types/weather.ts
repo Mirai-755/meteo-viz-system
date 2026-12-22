@@ -101,6 +101,9 @@ export interface NowData {
   now: WeatherNow
 }
 
+/** 全国城市实况总览（cityId -> 实况），供地图要素着色与悬浮标签使用 */
+export type WeatherNowMap = Record<string, WeatherNow>
+
 /** 逐小时序列 */
 export interface HourlyData {
   location: string

@@ -12,10 +12,11 @@ import type {
   NowData,
   TrendSeries,
   WeatherNow,
+  WeatherNowMap,
 } from '@/types/weather'
-import { getWeatherDaily, getWeatherHourly, getWeatherNow } from '@/api/weather'
+import { getWeatherDaily, getWeatherHourly, getWeatherNow, getAllCitiesNow } from '@/api/weather'
 import { searchCities as apiSearchCities } from '@/api/city'
-import { MOCK_CITIES } from '@/api/mock'
+import { CITIES } from '@/config/cities'
 import { resolveRefreshMs, fmtHour, fmtDateLabel } from '@/utils/format'
 
 const FAVORITES_KEY = 'meteo:favorites'
@@ -23,7 +24,7 @@ const FAVORITES_KEY = 'meteo:favorites'
 function defaultCity(): CityInfo {
   const id = import.meta.env.VITE_DEFAULT_CITY_ID || '101010100'
   const name = import.meta.env.VITE_DEFAULT_CITY_NAME || '北京'
-  return MOCK_CITIES.find((c) => c.id === id) ?? {
+  return CITIES.find((c) => c.id === id) ?? {
     id,
     name,
     adm1: '',
@@ -57,6 +58,10 @@ export const useWeatherStore = defineStore('weather', () => {
   const favorites = ref<FavoriteCity[]>(loadFavorites())
   const compareCity = ref<CityInfo | null>(null)
   const compareNow = ref<WeatherNow | null>(null)
+  /** 全国城市实况总览（地图要素着色） */
+  const overview = ref<WeatherNowMap>({})
+  const overviewLoading = ref(false)
+  const overviewError = ref('')
 
   let refreshTimer: number | undefined
 
@@ -97,6 +102,25 @@ export const useWeatherStore = defineStore('weather', () => {
   // ---- actions ----
   async function searchCities(q: string): Promise<CityInfo[]> {
     return apiSearchCities(q)
+  }
+
+  /** 加载全国城市实况总览（地图着色用，应用启动时调用一次） */
+  async function loadOverview() {
+    if (overviewLoading.value) return
+    overviewLoading.value = true
+    overviewError.value = ''
+    try {
+      overview.value = await getAllCitiesNow()
+    } catch (e) {
+      overviewError.value = e instanceof Error ? e.message : '总览数据加载失败'
+    } finally {
+      overviewLoading.value = false
+    }
+  }
+
+  /** 某城市在总览中的实况（供悬浮标签即时展示，避免等待详情接口） */
+  function overviewOf(id: string): WeatherNow | undefined {
+    return overview.value[id]
   }
 
   /** 加载（或切换）城市：并行拉取实况、逐小时、逐日 */
@@ -187,6 +211,9 @@ export const useWeatherStore = defineStore('weather', () => {
     favorites,
     compareCity,
     compareNow,
+    overview,
+    overviewLoading,
+    overviewError,
     // getters
     now,
     trendSeries,
@@ -195,6 +222,8 @@ export const useWeatherStore = defineStore('weather', () => {
     isCurrentFavorite,
     // actions
     searchCities,
+    loadOverview,
+    overviewOf,
     loadCity,
     refreshNow,
     startAutoRefresh,

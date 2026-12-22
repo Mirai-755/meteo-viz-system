@@ -1,131 +1,196 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+/**
+ * 全屏地图主界面：
+ * - 地图占满全屏，省级行政区按所选要素着色
+ * - 顶部要素选择条切换着色要素
+ * - 点击城市 -> 浮现悬浮天气标签（可 × 关闭）
+ * - 标签内「查看详细预报」-> 打开右侧详细面板
+ */
+import { computed, onMounted, ref } from 'vue'
 import { useWeatherStore } from '@/stores/weather'
-import SearchBar from './components/SearchBar.vue'
-import NowCard from './components/NowCard.vue'
-import TrendChart from './components/TrendChart.vue'
-import RainChart from './components/RainChart.vue'
-import WindChart from './components/WindChart.vue'
-import HourlyPanel from './components/HourlyPanel.vue'
-import DailyPanel from './components/DailyPanel.vue'
-import ComparePanel from './components/ComparePanel.vue'
+import MapView from './components/MapView.vue'
+import ElementSelector from './components/ElementSelector.vue'
+import CityPopup from './components/CityPopup.vue'
+import DetailPanel from './components/DetailPanel.vue'
+import type { ElementKey } from '@/config/elements'
+import type { CityInfo, WeatherNow } from '@/types/weather'
 
 const store = useWeatherStore()
-const forecastTab = ref('hourly')
 
-onMounted(() => {
-  store.loadCity(store.city)
-  store.startAutoRefresh()
+const element = ref<ElementKey>('temp')
+const popupCity = ref<CityInfo | null>(null)
+const showDetail = ref(false)
+
+const popupNow = computed<WeatherNow | null>(() => {
+  if (!popupCity.value) return null
+  const id = popupCity.value.id
+  return store.overviewOf(id) ?? (store.city.id === id ? store.now : null)
 })
 
-onBeforeUnmount(() => store.stopAutoRefresh())
+onMounted(() => {
+  store.loadOverview()
+})
 
-function retry() {
-  store.loadCity(store.city)
+function onCityClick(city: CityInfo) {
+  popupCity.value = city
+  store.loadCity(city)
+}
+
+function closePopup() {
+  popupCity.value = null
+}
+
+function openDetail() {
+  showDetail.value = true
+}
+
+function closeDetail() {
+  showDetail.value = false
+}
+
+// 城市搜索（顶部右上角）
+async function searchSuggestions(q: string, cb: (list: any[]) => void) {
+  const kw = q.trim()
+  if (!kw) return cb([])
+  const cities = await store.searchCities(kw)
+  cb(cities.map((c) => ({ value: `${c.name} · ${c.adm1}`, city: c })))
+}
+
+function onSearchSelect(item: any) {
+  if (item?.city) onCityClick(item.city)
 }
 </script>
 
 <template>
-  <div class="page-container">
-    <SearchBar />
+  <div class="app">
+    <MapView :element="element" :overview="store.overview" @city-click="onCityClick" />
 
-    <!-- 配额/错误横幅 -->
-    <el-alert
-      v-if="store.error"
-      :title="store.error"
-      type="warning"
-      show-icon
-      :closable="false"
-      class="error-banner"
-    >
-      <template #default>
-        <el-button size="small" type="primary" link @click="retry">重试</el-button>
-      </template>
-    </el-alert>
-
-    <!-- 首次加载骨架屏 -->
-    <template v-if="store.loading && !store.now">
-      <el-skeleton :rows="3" animated class="card skeleton-block" />
-      <el-skeleton :rows="6" animated class="card skeleton-block" />
-    </template>
-
-    <template v-else>
-      <div v-loading="store.loading" class="content">
-        <NowCard
-          v-if="store.now"
-          :city-name="store.city.name"
-          :now="store.now"
-          :temp-max="store.tempRange24h.max"
-          :temp-min="store.tempRange24h.min"
-          :refreshing="store.refreshing"
-        />
-
-        <div class="card section">
-          <h3 class="section-title">要素趋势 · 未来 24 小时</h3>
-          <TrendChart :data="store.trendSeries" />
-        </div>
-
-        <div class="chart-row">
-          <div class="card section">
-            <h3 class="section-title">逐时降水</h3>
-            <RainChart :data="store.trendSeries" />
-          </div>
-          <div class="card section">
-            <h3 class="section-title">风速风向</h3>
-            <WindChart :data="store.trendSeries" />
-          </div>
-        </div>
-
-        <div class="card section">
-          <h3 class="section-title">天气预报</h3>
-          <el-tabs v-model="forecastTab">
-            <el-tab-pane label="逐小时预报" name="hourly">
-              <HourlyPanel :items="store.hourly" />
-            </el-tab-pane>
-            <el-tab-pane label="逐日预报（7 天）" name="daily">
-              <DailyPanel :items="store.daily" />
-            </el-tab-pane>
-          </el-tabs>
-        </div>
-
-        <ComparePanel />
+    <!-- 顶部：品牌 + 要素选择条 + 搜索 -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot" />
+        <span class="brand-name">气象要素可视化</span>
       </div>
-    </template>
 
-    <footer class="page-footer muted">
-      数据来源：和风天气开放平台（开发版）· 仅用于学习演示
+      <ElementSelector v-model="element" />
+
+      <div class="search">
+        <el-autocomplete
+          placeholder="搜索城市…"
+          :fetch-suggestions="searchSuggestions"
+          :trigger-on-focus="false"
+          clearable
+          @select="onSearchSelect"
+        />
+      </div>
+    </header>
+
+    <!-- 悬浮天气标签 -->
+    <transition name="pop">
+      <div v-if="popupCity" class="popup-float">
+        <CityPopup :city="popupCity" :now="popupNow" @close="closePopup" @detail="openDetail" />
+      </div>
+    </transition>
+
+    <!-- 详细预报面板 -->
+    <DetailPanel v-if="showDetail" @close="closeDetail" />
+
+    <footer class="footnote">
+      {{ store.overviewLoading ? '正在加载全国天气…' : '数据来源：和风天气开放平台（模拟数据）· 点击城市查看天气' }}
     </footer>
   </div>
 </template>
 
 <style scoped>
-.error-banner {
-  margin-bottom: 12px;
+.app {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
 }
-.skeleton-block {
-  margin-bottom: 12px;
-  padding: 20px;
-}
-.content {
+.topbar {
+  position: absolute;
+  top: 14px;
+  left: 0;
+  right: 0;
+  padding: 0 16px;
   display: flex;
-  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
   gap: 12px;
+  pointer-events: none;
+  z-index: 20;
 }
-.section {
-  padding: 16px 20px;
+.topbar > * {
+  pointer-events: auto;
 }
-.chart-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 999px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  backdrop-filter: blur(8px);
 }
-.page-footer {
-  text-align: center;
-  padding: 20px 0 8px;
+.brand-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #409eff, #67c23a);
+}
+.brand-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1e293b;
+  white-space: nowrap;
+}
+.search {
+  width: 220px;
+}
+.search :deep(.el-input__wrapper) {
+  border-radius: 999px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
+.popup-float {
+  position: absolute;
+  left: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 30;
+}
+.pop-enter-active,
+.pop-leave-active {
+  transition: all 0.2s ease;
+}
+.pop-enter-from,
+.pop-leave-to {
+  opacity: 0;
+  transform: translateY(-46%) scale(0.96);
+}
+.footnote {
+  position: absolute;
+  left: 16px;
+  bottom: 12px;
+  z-index: 10;
+  padding: 4px 12px;
+  background: rgba(255, 255, 255, 0.78);
+  border-radius: 999px;
+  font-size: 12px;
+  color: #64748b;
+  pointer-events: none;
 }
 @media (max-width: 900px) {
-  .chart-row {
-    grid-template-columns: 1fr;
+  .topbar {
+    flex-wrap: wrap;
+  }
+  .brand-name {
+    display: none;
+  }
+  .search {
+    width: 150px;
   }
 }
 </style>

@@ -4,7 +4,7 @@
  */
 import { computed, ref } from 'vue'
 import { useWeatherStore } from '@/stores/weather'
-import { MOCK_CITIES } from '@/api/mock'
+import { CITIES } from '@/config/cities'
 import { fmtWithUnit } from '@/utils/format'
 import type { WeatherNow } from '@/types/weather'
 
@@ -13,12 +13,12 @@ const selectedId = ref('')
 
 const options = computed(() => {
   const favs = store.favorites.map((f) => ({ id: f.id, name: f.name }))
-  const rest = MOCK_CITIES.filter((c) => !favs.some((f) => f.id === c.id) && c.id !== store.city.id)
+  const rest = CITIES.filter((c) => !favs.some((f) => f.id === c.id) && c.id !== store.city.id)
   return [...favs, ...rest].filter((o) => o.id !== store.city.id)
 })
 
 function onSelect(id: string) {
-  const c = MOCK_CITIES.find((x) => x.id === id)
+  const c = CITIES.find((x) => x.id === id)
   if (c) store.setCompareCity(c)
 }
 

@@ -13,20 +13,10 @@ import type {
   HourlyItem,
   WeatherNow,
 } from '@/types/weather'
+import { CITIES } from '@/config/cities'
 
-/** 内置城市库（LocationID 与经纬度为和风天气真实编码） */
-export const MOCK_CITIES: CityInfo[] = [
-  { id: '101010100', name: '北京', adm1: '北京市', adm2: '北京', lat: 39.9, lon: 116.41 },
-  { id: '101020100', name: '上海', adm1: '上海市', adm2: '上海', lat: 31.23, lon: 121.47 },
-  { id: '101280101', name: '广州', adm1: '广东省', adm2: '广州', lat: 23.13, lon: 113.26 },
-  { id: '101280601', name: '深圳', adm1: '广东省', adm2: '深圳', lat: 22.55, lon: 114.06 },
-  { id: '101210101', name: '杭州', adm1: '浙江省', adm2: '杭州', lat: 30.27, lon: 120.16 },
-  { id: '101270101', name: '成都', adm1: '四川省', adm2: '成都', lat: 30.57, lon: 104.07 },
-  { id: '101200101', name: '武汉', adm1: '湖北省', adm2: '武汉', lat: 30.58, lon: 114.3 },
-  { id: '101110101', name: '西安', adm1: '陕西省', adm2: '西安', lat: 34.26, lon: 108.94 },
-  { id: '101050101', name: '哈尔滨', adm1: '黑龙江省', adm2: '哈尔滨', lat: 45.8, lon: 126.53 },
-  { id: '101130101', name: '乌鲁木齐', adm1: '新疆维吾尔自治区', adm2: '乌鲁木齐', lat: 43.79, lon: 87.62 },
-]
+/** 内置城市库（兼容旧引用，实际数据见 config/cities.ts） */
+export const MOCK_CITIES = CITIES
 
 /** 简单可复现伪随机（mulberry32），以城市 id + 日期为种子 */
 function seededRandom(seed: number): () => number {
@@ -70,6 +60,31 @@ function findCity(id: string): CityInfo {
   return MOCK_CITIES.find((c) => c.id === id) ?? MOCK_CITIES[0]
 }
 
+/** 生成单个城市的实况数据（纯函数、不含网络延迟，供 getNow 与 getAllNow 共用） */
+function genNow(city: CityInfo): WeatherNow {
+  const rand = seededRandom(dateSeed(city.id))
+  const base = baseTempOf(city)
+  const hour = new Date().getHours()
+  const temp = Math.round(diurnalTemp(base, hour, 4) * 10) / 10
+  const humidity = Math.round(55 + rand() * 35)
+  const pressure = Math.round(1010 + rand() * 18)
+  const windSpeed = Math.round((5 + rand() * 18) * 10) / 10
+  const dirs = ['北风', '东北风', '东风', '东南风', '南风', '西南风', '西风', '西北风']
+  return {
+    tempC: temp,
+    feelsLikeC: Math.round((temp - 1 - rand() * 2) * 10) / 10,
+    text: pickWeather(rand, temp),
+    humidityPct: humidity,
+    pressureHpa: pressure,
+    windDir: dirs[Math.floor(rand() * dirs.length)],
+    windScale: String(Math.max(1, Math.round(windSpeed / 5))),
+    windSpeedKmh: windSpeed,
+    precipMm: rand() > 0.7 ? Math.round(rand() * 3 * 10) / 10 : 0,
+    visKm: Math.round((8 + rand() * 20) * 10) / 10,
+    updateTime: new Date().toISOString(),
+  }
+}
+
 /** 模拟网络延迟，让加载态可被感知 */
 function delay(ms = 250): Promise<void> {
   return new Promise((r) => setTimeout(r, ms + Math.random() * 200))
@@ -78,6 +93,7 @@ function delay(ms = 250): Promise<void> {
 export interface MockApi {
   searchCities(q: string): Promise<CityInfo[]>
   getNow(id: string): Promise<WeatherNow>
+  getAllNow(): Promise<Record<string, WeatherNow>>
   getHourly(id: string): Promise<HourlyItem[]>
   getDaily(id: string): Promise<DailyItem[]>
 }
@@ -94,28 +110,14 @@ export const mockApi: MockApi = {
 
   async getNow(id) {
     await delay()
-    const city = findCity(id)
-    const rand = seededRandom(dateSeed(id))
-    const base = baseTempOf(city)
-    const hour = new Date().getHours()
-    const temp = Math.round(diurnalTemp(base, hour, 4) * 10) / 10
-    const humidity = Math.round(55 + rand() * 35)
-    const pressure = Math.round(1010 + rand() * 18)
-    const windSpeed = Math.round((5 + rand() * 18) * 10) / 10
-    const dirs = ['北风', '东北风', '东风', '东南风', '南风', '西南风', '西风', '西北风']
-    return {
-      tempC: temp,
-      feelsLikeC: Math.round((temp - 1 - rand() * 2) * 10) / 10,
-      text: pickWeather(rand, temp),
-      humidityPct: humidity,
-      pressureHpa: pressure,
-      windDir: dirs[Math.floor(rand() * dirs.length)],
-      windScale: String(Math.max(1, Math.round(windSpeed / 5))),
-      windSpeedKmh: windSpeed,
-      precipMm: rand() > 0.7 ? Math.round(rand() * 3 * 10) / 10 : 0,
-      visKm: Math.round((8 + rand() * 20) * 10) / 10,
-      updateTime: new Date().toISOString(),
-    }
+    return genNow(findCity(id))
+  },
+
+  async getAllNow() {
+    await delay(200)
+    const map: Record<string, WeatherNow> = {}
+    for (const c of MOCK_CITIES) map[c.id] = genNow(c)
+    return map
   },
 
   async getHourly(id) {

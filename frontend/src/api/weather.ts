@@ -9,6 +9,7 @@ import type {
   HourlyItem,
   NowData,
   WeatherNow,
+  WeatherNowMap,
 } from '@/types/weather'
 import { request, withFallback } from './http'
 import { mockApi } from './mock'
@@ -23,6 +24,14 @@ export async function getWeatherNow(city: CityInfo): Promise<NowData> {
     },
   )
   return data
+}
+
+/** 全国城市实况总览（供地图要素着色） */
+export async function getAllCitiesNow(): Promise<WeatherNowMap> {
+  return withFallback(
+    () => request<WeatherNowMap>('/weather/overview'),
+    () => mockApi.getAllNow(),
+  )
 }
 
 /** 逐小时预报（未来 24 小时） */
