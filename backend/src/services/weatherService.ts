@@ -5,6 +5,7 @@
  * - 全国实况总览的并发受限批量抓取与容错（部分城市失败不影响整体）
  */
 import type { AppConfig } from '../config.js'
+import { isQWeatherEnabled } from '../config.js'
 import { cityStore } from '../data/cityStore.js'
 import type { DailyItem, HourlyItem, WeatherNow, WeatherNowMap } from '../types.js'
 import { TtlCache, mapWithConcurrency } from '../utils/cache.js'
@@ -24,10 +25,21 @@ export class WeatherService {
   private overviewConcurrency: number
 
   constructor(config: AppConfig) {
-    this.providerName = config.qweather.key ? 'qweather' : 'mock'
-    this.provider = config.qweather.key
-      ? new QWeatherProvider(config.qweather)
-      : mockProvider
+    // JWT 凭据齐全才启用和风真实数据；否则降级内置 Mock（服务照常可用）
+    if (isQWeatherEnabled(config.qweather)) {
+      try {
+        this.provider = new QWeatherProvider(config.qweather)
+        this.providerName = 'qweather'
+      } catch (e) {
+        console.warn(`[service] 和风 JWT 数据源初始化失败，降级 Mock：${e instanceof Error ? e.message : e}`)
+        this.provider = mockProvider
+        this.providerName = 'mock'
+      }
+    } else {
+      console.warn('[service] JWT 凭据未完整配置（QW_API_HOST/QW_JWT_PRIVATE_KEY_PATH/QW_JWT_KID/ISS/SUB），使用内置 Mock 数据源')
+      this.provider = mockProvider
+      this.providerName = 'mock'
+    }
     this.nowCache = new TtlCache(config.cache.nowTtlMs)
     this.hourlyCache = new TtlCache(config.cache.hourlyTtlMs)
     this.dailyCache = new TtlCache(config.cache.dailyTtlMs)
@@ -97,17 +109,20 @@ export class WeatherService {
     }
 
     let failed = 0
+    const failedIds: string[] = []
     await mapWithConcurrency(pending, this.overviewConcurrency, async (id) => {
       try {
         map[id] = await this.provider.getNow(id)
         this.nowCache.set(id, map[id])
-      } catch {
+      } catch (e) {
         failed++
+        failedIds.push(id)
+        console.warn(`[overview] 城市 ${id} 实况抓取失败：${e instanceof Error ? e.message : e}`)
       }
     })
 
     if (failed > 0) {
-      console.warn(`[overview] ${failed}/${pending.length} 个城市实况抓取失败，已跳过`)
+      console.warn(`[overview] 共 ${failed}/${pending.length} 个城市实况抓取失败：${failedIds.join(', ')}`)
     }
     this.overviewCache.set('all', map)
     return map

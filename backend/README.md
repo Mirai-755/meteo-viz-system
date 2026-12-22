@@ -16,11 +16,14 @@
 
 | 模式 | 条件 | 说明 |
 | --- | --- | --- |
-| **和风天气 API v7** | 配置 `QW_API_KEY` | 真实天气数据（免费订阅使用 `devapi.qweather.com`），字段在后端归一化为内部契约 |
-| **内置 Mock** | 未配置 Key | 确定性模拟数据（与前端 Mock 同算法），后端可独立离线演示 |
+| **和风天气（JWT 认证）** | 配置 `QW_API_HOST` + `QW_JWT_*` 凭据 | 真实天气数据，通过专属 API Host + Ed25519 签名 JWT 认证（官方推荐方式），字段在后端归一化为内部契约 |
+| **内置 Mock** | 凭据未完整配置 | 确定性模拟数据（与前端 Mock 同算法），后端可独立离线演示 |
 
-> 注意：免费版和风 Key 有日调用量上限，`/api/weather/overview` 每次刷新需抓取 362 城，消耗较快；
-> 服务端已内置 10 分钟 TTL 缓存缓解，演示环境建议保持 Mock 模式。
+> JWT 由 Node 内置 crypto 生成（无第三方依赖），有效期 24 小时、到期前 60 秒自动换发，
+> 请求遇 401 会强制换发重试一次。上游请求均携带 `Authorization: Bearer <JWT>`，不再使用 API Key。
+>
+> 注意：`/api/weather/overview` 每次刷新需抓取 362 城，消耗上游配额；服务端已内置
+> 10 分钟 TTL 缓存缓解，频繁刷新请留意订阅额度。
 
 ## 快速开始
 
@@ -37,11 +40,12 @@ npm start
 
 默认监听 `http://localhost:3000`，前端 Vite 已配置 `/api` 代理到该端口。
 
-### 配置和风天气 API Key
+### 配置和风天气 JWT 认证
 
-1. 复制环境变量：`cp .env.example .env`
-2. 在 [和风天气控制台](https://console.qweather.com/) 创建 API Key 填入 `QW_API_KEY`
-3. 重启服务，`GET /api/health` 中 `provider` 变为 `qweather`
+1. 在和风控制台为项目创建 **JWT 凭据**（上传 Ed25519 公钥），得到凭据 ID（kid）
+2. 在控制台 → 设置 中查看你的 **API Host** 与开发者 ID（iss）
+3. 复制环境变量：`cp .env.example .env`，填入 `QW_API_HOST`、`QW_JWT_PRIVATE_KEY_PATH`（私钥路径）、`QW_JWT_KID`、`QW_JWT_ISS`、`QW_JWT_SUB`
+4. 重启服务，`GET /api/health` 中 `provider` 变为 `qweather`
 
 ## 与前端对接
 
