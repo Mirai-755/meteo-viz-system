@@ -119,11 +119,20 @@ function buildStations(): Station[] {
   return st
 }
 
-/** 更新插值覆盖层与图例 */
+/** 更新插值覆盖层与图例（CPU 上色路径） */
 function updateOverlay() {
   if (!map) return
   const el = curElement.value
-  const raster = renderInterpRaster(buildStations(), el.colors)
+  const stations = buildStations()
+  if (!stations.length) return
+
+  // 分辨率自适应容器 × devicePixelRatio（封顶 1600×1200）
+  const container = map.getContainer()
+  const dpr = window.devicePixelRatio || 1
+  const raster = renderInterpRaster(stations, el.colors, {
+    width: (container.clientWidth || 800) * dpr,
+    height: (container.clientHeight || 600) * dpr,
+  })
   if (!raster) return
   const url = raster.canvas.toDataURL('image/png')
   const bounds = L.latLngBounds(

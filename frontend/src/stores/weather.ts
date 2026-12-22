@@ -1,6 +1,6 @@
 /**
  * 天气数据 Pinia store
- * 统一管理当前城市、实况、逐小时/逐日预报、加载/错误状态、自动刷新与收藏对比。
+ * 统一管理当前城市、实况、逐小时/逐日预报、加载/错误状态、自动刷新与收藏。
  */
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
@@ -56,8 +56,6 @@ export const useWeatherStore = defineStore('weather', () => {
   const refreshing = ref(false)
   const error = ref('')
   const favorites = ref<FavoriteCity[]>(loadFavorites())
-  const compareCity = ref<CityInfo | null>(null)
-  const compareNow = ref<WeatherNow | null>(null)
   /** 全国城市实况总览（地图要素着色） */
   const overview = ref<WeatherNowMap>({})
   const overviewLoading = ref(false)
@@ -128,8 +126,6 @@ export const useWeatherStore = defineStore('weather', () => {
     city.value = c
     loading.value = true
     error.value = ''
-    compareCity.value = null
-    compareNow.value = null
     try {
       const [nowRes, hourlyRes, dailyRes] = await Promise.all([
         getWeatherNow(c),
@@ -191,19 +187,6 @@ export const useWeatherStore = defineStore('weather', () => {
     saveFavorites(favorites.value)
   }
 
-  /** 设置对比城市并加载其实况 */
-  async function setCompareCity(c: CityInfo | null) {
-    compareCity.value = c
-    compareNow.value = null
-    if (!c) return
-    try {
-      const res = await getWeatherNow(c)
-      compareNow.value = res.now
-    } catch {
-      compareNow.value = null
-    }
-  }
-
   return {
     // state
     city,
@@ -214,8 +197,6 @@ export const useWeatherStore = defineStore('weather', () => {
     refreshing,
     error,
     favorites,
-    compareCity,
-    compareNow,
     overview,
     overviewLoading,
     overviewError,
@@ -235,6 +216,5 @@ export const useWeatherStore = defineStore('weather', () => {
     startAutoRefresh,
     stopAutoRefresh,
     toggleFavorite,
-    setCompareCity,
   }
 })

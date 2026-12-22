@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 详细预报侧边面板：收纳实况卡片、要素趋势、降水/风况、逐小时/逐日预报与双城对比。
+ * 详细预报侧边面板：收纳实况卡片、要素趋势、降水/风况、逐小时/逐日预报。
  * 从悬浮标签点击「查看详细预报」打开，可关闭。
  */
 import { computed, ref } from 'vue'
@@ -12,7 +12,6 @@ import RainChart from './RainChart.vue'
 import WindChart from './WindChart.vue'
 import HourlyPanel from './HourlyPanel.vue'
 import DailyPanel from './DailyPanel.vue'
-import ComparePanel from './ComparePanel.vue'
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -85,8 +84,6 @@ function retry() {
             </el-tab-pane>
           </el-tabs>
         </div>
-
-        <ComparePanel />
       </div>
     </div>
   </div>

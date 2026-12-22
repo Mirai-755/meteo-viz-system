@@ -1,7 +1,8 @@
 /**
  * 地图要素着色配置
  * 定义顶部要素选择条可切换的要素、各自的取值函数与可视化色带（低 -> 高）。
- * 颜色参考 MSN 天气等主流气象地图的渐变风格。
+ * 颜色参考 MSN 天气等主流气象地图的渐变风格；色带已加密到 10+ 个停靠点，
+ * 配合渲染层的 Bayer 抖动，避免 8-bit 上色时出现 banding（色带断层）。
  */
 import type { WeatherNow } from '@/types/weather'
 import type { ElementKey } from './elements'
@@ -29,7 +30,10 @@ export const MAP_ELEMENTS: MapElement[] = [
     unit: '℃',
     icon: 'Sunny',
     decimals: 0,
-    colors: ['#4c6ef5', '#3b82f6', '#22d3ee', '#a3e635', '#fbbf24', '#f97316', '#ef4444'],
+    colors: [
+      '#2c2c9e', '#3b5bdb', '#4c6ef5', '#3b82f6', '#0ea5e9', '#22d3ee', '#2dd4bf',
+      '#84cc16', '#a3e635', '#facc15', '#fbbf24', '#fb923c', '#f97316', '#dc2626',
+    ],
     get: (n) => n.tempC,
   },
   {
@@ -38,7 +42,10 @@ export const MAP_ELEMENTS: MapElement[] = [
     unit: '%',
     icon: 'MostlyCloudy',
     decimals: 0,
-    colors: ['#f1f5f9', '#bfdbfe', '#60a5fa', '#2563eb', '#1e40af', '#172554'],
+    colors: [
+      '#f8fafc', '#eff6ff', '#dbeafe', '#bfdbfe', '#93c5fd', '#60a5fa',
+      '#3b82f6', '#2563eb', '#1d4ed8', '#1e40af', '#1e3a8a', '#172554',
+    ],
     get: (n) => n.humidityPct,
   },
   {
@@ -47,7 +54,10 @@ export const MAP_ELEMENTS: MapElement[] = [
     unit: 'hPa',
     icon: 'Odometer',
     decimals: 0,
-    colors: ['#c4b5fd', '#a78bfa', '#8b5cf6', '#7c3aed', '#6d28d9', '#4c1d95'],
+    colors: [
+      '#ede9fe', '#ddd6fe', '#c4b5fd', '#a78bfa', '#8b5cf6', '#7c3aed',
+      '#6d28d9', '#5b21b6', '#4c1d95', '#3b0764', '#2e1065', '#1e1b4b',
+    ],
     get: (n) => n.pressureHpa,
   },
   {
@@ -56,7 +66,10 @@ export const MAP_ELEMENTS: MapElement[] = [
     unit: 'km/h',
     icon: 'WindPower',
     decimals: 0,
-    colors: ['#d1fae5', '#a7f3d0', '#4ade80', '#22c55e', '#facc15', '#fb923c'],
+    colors: [
+      '#ecfdf5', '#d1fae5', '#a7f3d0', '#6ee7b7', '#4ade80', '#22c55e',
+      '#16a34a', '#84cc16', '#facc15', '#fbbf24', '#f97316', '#fb923c',
+    ],
     get: (n) => n.windSpeedKmh,
   },
   {
@@ -65,7 +78,10 @@ export const MAP_ELEMENTS: MapElement[] = [
     unit: 'mm',
     icon: 'Drizzling',
     decimals: 1,
-    colors: ['#f1f5f9', '#bae6fd', '#7dd3fc', '#38bdf8', '#0284c7', '#075985'],
+    colors: [
+      '#f8fafc', '#e0f2fe', '#bae6fd', '#7dd3fc', '#38bdf8', '#0ea5e9',
+      '#0284c7', '#0369a1', '#075985', '#0c4a6e', '#082f49', '#0a1f2e',
+    ],
     get: (n) => n.precipMm,
   },
   {
@@ -74,7 +90,10 @@ export const MAP_ELEMENTS: MapElement[] = [
     unit: 'km',
     icon: 'View',
     decimals: 0,
-    colors: ['#e5e7eb', '#d1d5db', '#9ca3af', '#6b7280', '#374151'],
+    colors: [
+      '#f3f4f6', '#e5e7eb', '#d1d5db', '#cbd5e1', '#9ca3af',
+      '#6b7280', '#4b5563', '#374151', '#1f2937', '#111827',
+    ],
     get: (n) => n.visKm,
   },
 ]
