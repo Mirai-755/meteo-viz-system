@@ -1,43 +1,29 @@
 <script setup lang="ts">
 /**
  * 全屏地图主界面：
- * - 地图占满全屏，省级行政区按所选要素着色
- * - 顶部要素选择条切换着色要素
- * - 点击城市 -> 浮现悬浮天气标签（可 × 关闭）
- * - 标签内「查看详细预报」-> 打开右侧详细面板
+ * - 高德路网底图占满全屏，全国城市要素做插值着色
+ * - 顶部要素选择条切换着色要素（切换时保持缩放不变）
+ * - 点击城市 -> 在城市附近弹出天气标签（可 × 关闭）-> 可打开右侧详细面板
  */
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useWeatherStore } from '@/stores/weather'
 import MapView from './components/MapView.vue'
 import ElementSelector from './components/ElementSelector.vue'
-import CityPopup from './components/CityPopup.vue'
 import DetailPanel from './components/DetailPanel.vue'
 import type { ElementKey } from '@/config/elements'
-import type { CityInfo, WeatherNow } from '@/types/weather'
+import type { CityInfo } from '@/types/weather'
 
 const store = useWeatherStore()
 
 const element = ref<ElementKey>('temp')
-const popupCity = ref<CityInfo | null>(null)
 const showDetail = ref(false)
-
-const popupNow = computed<WeatherNow | null>(() => {
-  if (!popupCity.value) return null
-  const id = popupCity.value.id
-  return store.overviewOf(id) ?? (store.city.id === id ? store.now : null)
-})
 
 onMounted(() => {
   store.loadOverview()
 })
 
 function onCityClick(city: CityInfo) {
-  popupCity.value = city
   store.loadCity(city)
-}
-
-function closePopup() {
-  popupCity.value = null
 }
 
 function openDetail() {
@@ -63,7 +49,7 @@ function onSearchSelect(item: any) {
 
 <template>
   <div class="app">
-    <MapView :element="element" :overview="store.overview" @city-click="onCityClick" />
+    <MapView :element="element" :overview="store.overview" @city-click="onCityClick" @detail="openDetail" />
 
     <!-- 顶部：品牌 + 要素选择条 + 搜索 -->
     <header class="topbar">
@@ -84,13 +70,6 @@ function onSearchSelect(item: any) {
         />
       </div>
     </header>
-
-    <!-- 悬浮天气标签 -->
-    <transition name="pop">
-      <div v-if="popupCity" class="popup-float">
-        <CityPopup :city="popupCity" :now="popupNow" @close="closePopup" @detail="openDetail" />
-      </div>
-    </transition>
 
     <!-- 详细预报面板 -->
     <DetailPanel v-if="showDetail" @close="closeDetail" />
@@ -120,7 +99,7 @@ function onSearchSelect(item: any) {
   justify-content: space-between;
   gap: 12px;
   pointer-events: none;
-  z-index: 20;
+  z-index: 1000;
 }
 .topbar > * {
   pointer-events: auto;
@@ -154,27 +133,11 @@ function onSearchSelect(item: any) {
   border-radius: 999px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
 }
-.popup-float {
-  position: absolute;
-  left: 20px;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 30;
-}
-.pop-enter-active,
-.pop-leave-active {
-  transition: all 0.2s ease;
-}
-.pop-enter-from,
-.pop-leave-to {
-  opacity: 0;
-  transform: translateY(-46%) scale(0.96);
-}
 .footnote {
   position: absolute;
   left: 16px;
   bottom: 12px;
-  z-index: 10;
+  z-index: 1000;
   padding: 4px 12px;
   background: rgba(255, 255, 255, 0.78);
   border-radius: 999px;
