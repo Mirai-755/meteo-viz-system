@@ -3,7 +3,7 @@
  * 详细预报侧边面板：收纳实况卡片、要素趋势、降水/风况、逐小时/逐日预报与双城对比。
  * 从悬浮标签点击「查看详细预报」打开，可关闭。
  */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Close } from '@element-plus/icons-vue'
 import { useWeatherStore } from '@/stores/weather'
 import NowCard from './NowCard.vue'
@@ -20,6 +20,10 @@ const emit = defineEmits<{
 
 const store = useWeatherStore()
 const forecastTab = ref('hourly')
+
+// 详情顶部实况预览：优先用详情接口数据，未返回时用地图总览兜底，
+// 保证与地图小卡片（同为 overview 数据源）的预览信息一致、即时可见。
+const previewNow = computed(() => store.now ?? store.overviewOf(store.city.id) ?? null)
 
 function retry() {
   store.loadCity(store.city)
@@ -46,9 +50,9 @@ function retry() {
 
       <div v-loading="store.loading" class="detail-body">
         <NowCard
-          v-if="store.now"
+          v-if="previewNow"
           :city-name="store.city.name"
-          :now="store.now"
+          :now="previewNow"
           :temp-max="store.tempRange24h.max"
           :temp-min="store.tempRange24h.min"
           :refreshing="store.refreshing"
@@ -175,6 +179,11 @@ function retry() {
   flex-direction: column;
   gap: 12px;
 }
+/* 防止列式 flex 容器压缩子项高度：.now-card 设了 overflow:hidden，其 min-height:auto 会归零，
+   内容超出时被压成 0 高度不可见；这里禁止收缩，改为靠容器滚动展示完整内容 */
+.detail-body > * {
+  flex-shrink: 0;
+}
 .card {
   background: #ffffff;
   border-radius: 10px;
@@ -201,12 +210,7 @@ function retry() {
 }
 .chart-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 12px;
-}
-@media (max-width: 900px) {
-  .chart-row {
-    grid-template-columns: 1fr;
-  }
 }
 </style>
