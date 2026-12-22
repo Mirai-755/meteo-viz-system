@@ -40,7 +40,19 @@ const tileOk = ref(true)
 
 const INIT_CENTER: [number, number] = [35.5, 104]
 const INIT_ZOOM = 5
-const SHOW_ALL_LABEL_ZOOM = 6 // 该缩放级别以上显示全部城市名
+
+/**
+ * 缩放级别 → 每省显示城市数（按 CITIES 内各省顺序取前 N，省会通常排首位）。
+ * zoom 越小城市越稀疏，从源头减少 marker 数量，避免低缩放全国视野卡顿。
+ * zoom > 最后一个 maxZoom 时显示全部城市。
+ */
+const ZOOM_STEPS: Array<{ maxZoom: number; perProvince: number }> = [
+  { maxZoom: 4, perProvince: 1 },
+  { maxZoom: 5, perProvince: 1 },
+  { maxZoom: 6, perProvince: 2 },
+  { maxZoom: 7, perProvince: 4 },
+  { maxZoom: 8, perProvince: 8 },
+]
 
 let map: L.Map | null = null
 let southSeaMap: L.Map | null = null
@@ -74,6 +86,28 @@ function majorCityIds(): Set<string> {
   return set
 }
 
+/** 按缩放级别返回应显示的城市（各省取前 N 个，zoom 越高城市越密，降低 marker 总量） */
+function citiesForZoom(zoom: number): CityInfo[] {
+  let perProvince = Number.MAX_SAFE_INTEGER
+  for (const step of ZOOM_STEPS) {
+    if (zoom <= step.maxZoom) {
+      perProvince = step.perProvince
+      break
+    }
+  }
+  if (perProvince === Number.MAX_SAFE_INTEGER) return CITIES
+
+  const grouped = new Map<string, CityInfo[]>()
+  for (const c of CITIES) {
+    const arr = grouped.get(c.adm1)
+    if (arr) arr.push(c)
+    else grouped.set(c.adm1, [c])
+  }
+  const result: CityInfo[] = []
+  for (const arr of grouped.values()) result.push(...arr.slice(0, perProvince))
+  return result
+}
+
 /** 由总览数据构建插值站点 */
 function buildStations(): Station[] {
   const el = curElement.value
@@ -105,17 +139,21 @@ function updateOverlay() {
   legend.value = { min: raster.min, max: raster.max, colors: el.colors, unit: el.unit, decimals: el.decimals, label: el.label }
 }
 
-/** 渲染城市点位与名称标签 */
+/** 渲染城市点位与名称标签（按缩放级别控制城市数量，避免低缩放卡顿） */
 function renderCities() {
   if (!map) return
   cityLayer?.clearLayers()
   const el = curElement.value
   const zoom = map.getZoom() ?? INIT_ZOOM
-  const showAll = zoom >= SHOW_ALL_LABEL_ZOOM
   const majorIds = majorCityIds()
   const selectedId = store.city.id
 
-  for (const c of CITIES) {
+  const visible = citiesForZoom(zoom)
+  // 选中城市始终可见（即使超出当前缩放密度）
+  const selCity = CITIES.find((c) => c.id === selectedId)
+  if (selCity && !visible.some((c) => c.id === selectedId)) visible.push(selCity)
+
+  for (const c of visible) {
     const now = props.overview[c.id]
     const val = now ? el.get(now) : null
     const isMajor = majorIds.has(c.id)
@@ -129,18 +167,14 @@ function renderCities() {
       fillOpacity: isSel ? 1 : isMajor ? 0.9 : 0.7,
     })
 
-    if (isMajor || showAll) {
-      const label = val != null ? `${c.name} ${val.toFixed(el.decimals)}${el.unit}` : c.name
-      marker.bindTooltip(label, {
-        permanent: true,
-        direction: 'right',
-        className: 'city-label',
-        offset: [4, 0],
-        opacity: 1,
-      })
-    } else {
-      marker.bindTooltip(c.name, { sticky: true, direction: 'top' })
-    }
+    const label = val != null ? `${c.name} ${val.toFixed(el.decimals)}${el.unit}` : c.name
+    marker.bindTooltip(label, {
+      permanent: true,
+      direction: 'right',
+      className: 'city-label',
+      offset: [4, 0],
+      opacity: 1,
+    })
 
     marker.on('click', () => onCityClick(c))
     marker.addTo(cityLayer!)
