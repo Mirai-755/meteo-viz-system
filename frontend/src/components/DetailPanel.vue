@@ -20,9 +20,9 @@ const emit = defineEmits<{
 const store = useWeatherStore()
 const forecastTab = ref('hourly')
 
-// 详情顶部实况预览：优先用详情接口数据，未返回时用地图总览兜底，
-// 保证与地图小卡片（同为 overview 数据源）的预览信息一致、即时可见。
-const previewNow = computed(() => store.now ?? store.overviewOf(store.city.id) ?? null)
+// 详情顶部实况预览：与地图悬浮卡片共用 nowOf 统一取值，
+// 详情数据已加载时用真实观测，否则回退地图总览，保证两处数据一致、即时可见。
+const previewNow = computed(() => store.nowOf(store.city.id))
 
 // 今日日出日落（取逐日预报首条），供实况图标按当地日出日落判断昼夜
 const todaySun = computed(() => {

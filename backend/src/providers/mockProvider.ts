@@ -20,8 +20,14 @@ function seededRandom(seed: number): () => number {
   }
 }
 
+/** 本地日期（YYYY-MM-DD）：预报日期按本地时区展示，避免 UTC 跨日导致「今天」错一天 */
+function localDateStr(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
 function dateSeed(cityId: string): number {
-  const day = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+  const day = localDateStr(new Date()).replace(/-/g, '')
   return Number(cityId) * 31 + Number(day)
 }
 
@@ -138,7 +144,7 @@ function genDaily(locationId: string, days: number): DailyItem[] {
     const hi = Math.round(base + 5 + offset)
     const lo = Math.round(base - 5 + offset)
     items.push({
-      fxDate: d.toISOString().slice(0, 10),
+      fxDate: localDateStr(d),
       tempMaxC: hi,
       tempMinC: lo,
       textDay: pickWeather(rand, hi),

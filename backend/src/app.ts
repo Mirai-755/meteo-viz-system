@@ -12,6 +12,7 @@ import { cityStore } from './data/cityStore.js'
 import { cityRouter } from './routes/city.js'
 import { weatherRouter } from './routes/weather.js'
 import { WeatherService } from './services/weatherService.js'
+import { rateLimiter } from './utils/rateLimit.js'
 import { BizError, fail, ok } from './utils/response.js'
 
 export interface AppContext {
@@ -28,6 +29,9 @@ export function createApp(config: AppConfig): AppContext {
   app.disable('x-powered-by')
   app.use(cors())
   app.use(express.json())
+
+  // 基础限流（按客户端 IP）：保护上游配额，防止总览/force 请求被放大滥用
+  app.use('/api', rateLimiter({ windowMs: 60_000, max: 300 }))
 
   // 请求日志（含耗时）
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -64,8 +68,21 @@ export function createApp(config: AppConfig): AppContext {
   // 生产模式：静态托管前端构建产物（frontend/dist 存在时生效），SPA 回退到 index.html
   const staticDir = config.staticDir ? path.resolve(process.cwd(), config.staticDir) : null
   if (staticDir && existsSync(staticDir)) {
-    app.use(express.static(staticDir, { index: 'index.html', maxAge: '1h' }))
-    app.get(/^\/(?!api\/?).*/, (_req, res) => {
+    app.use(
+      express.static(staticDir, {
+        index: 'index.html',
+        setHeaders: (res, filePath) => {
+          // index.html 不缓存，静态资源缓存 1 小时，避免重新部署后旧 bundle 滞留
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache')
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=3600')
+          }
+        },
+      }),
+    )
+    // 仅排除 /api 与 /api/xxx；/apixxx 之类路径仍回退 SPA（此前正则误伤）
+    app.get(/^\/(?!api(?:\/|$)).*/, (_req, res) => {
       res.sendFile(path.join(staticDir, 'index.html'))
     })
     console.log(`[app] 静态托管前端产物：${staticDir}`)
@@ -75,6 +92,11 @@ export function createApp(config: AppConfig): AppContext {
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof BizError) {
       res.status(err.httpStatus).json(fail(err.code, err.message))
+      return
+    }
+    // body-parser JSON 解析失败（畸形请求体）按 400 返回，而非 500
+    if (err instanceof SyntaxError && (err as { type?: string }).type === 'entity.parse.failed') {
+      res.status(400).json(fail(40000, '请求体不是合法的 JSON'))
       return
     }
     console.error('[app] 未捕获异常：', err)

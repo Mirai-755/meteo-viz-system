@@ -1,16 +1,17 @@
 <script setup lang="ts">
 /**
- * 顶部要素选择条：在地图上切换要着色的气象要素（温度/湿度/气压/风速/降水/能见度）。
+ * 顶部要素选择条：在地图上切换要着色的气象要素（温度/湿度/气压/风速/降水/能见度），
+ * 末尾提供「无」用于关闭所有可视化着色。
  */
 import { MAP_ELEMENTS } from '@/config/mapVisual'
-import type { ElementKey } from '@/config/elements'
+import type { MapElementKey } from '@/config/elements'
 
-defineProps<{ modelValue: ElementKey }>()
+defineProps<{ modelValue: MapElementKey }>()
 const emit = defineEmits<{
-  (e: 'update:modelValue', key: ElementKey): void
+  (e: 'update:modelValue', key: MapElementKey): void
 }>()
 
-function select(key: ElementKey) {
+function select(key: MapElementKey) {
   emit('update:modelValue', key)
 }
 </script>
@@ -26,6 +27,18 @@ function select(key: ElementKey) {
     >
       <el-icon class="sel-icon"><component :is="e.icon" /></el-icon>
       <span class="sel-label">{{ e.label }}</span>
+    </button>
+
+    <span class="sel-divider" aria-hidden="true" />
+
+    <button
+      class="sel-btn"
+      :class="{ active: modelValue === 'none' }"
+      title="关闭所有可视化"
+      @click="select('none')"
+    >
+      <el-icon class="sel-icon"><component :is="'Hide'" /></el-icon>
+      <span class="sel-label">无</span>
     </button>
   </div>
 </template>
@@ -65,6 +78,13 @@ function select(key: ElementKey) {
 }
 .sel-icon {
   font-size: 15px;
+}
+.sel-divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 2px;
+  background: #e2e8f0;
+  flex-shrink: 0;
 }
 .sel-label {
   line-height: 1;

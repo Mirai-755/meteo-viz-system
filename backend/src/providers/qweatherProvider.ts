@@ -192,7 +192,10 @@ export class QWeatherProvider implements WeatherProvider {
   async getNow(locationId: string): Promise<WeatherNow> {
     const body = await this.fetchJson<QwNowResp>('/v7/weather/now', { location: locationId })
     this.assertOk(body.code, 'weather/now')
-    const n = body.now!
+    const n = body.now
+    if (!n) {
+      throw new Error('[weather/now] 上游业务码正常但未返回实况数据（now 字段缺失）')
+    }
     return {
       tempC: num(n.temp),
       feelsLikeC: num(n.feelsLike),

@@ -93,18 +93,34 @@ export class WeatherService {
     }
   }
 
+  /** 单飞锁：并发请求共享同一次全量抓取，避免缓存过期瞬间的重复执行与上游放大 */
+  private overviewInFlight: Promise<WeatherNowMap> | null = null
+
   /**
-   * 全国城市实况总览（带缓存 + 并发受限 + 部分失败容错）
+   * 全国城市实况总览（带缓存 + 单飞去重 + 并发受限 + 部分失败容错）
+   * 仅覆盖地级市观测（cityStore.all）；地图渲染（点位 + 插值栅格）所需
+   * 县级行政区值由前端从该观测场插值派生，后端不逐县调用上游。
    * 对已有实况缓存的城市直接复用，未命中部分并发抓取；
    * 单城市失败记录告警并跳过，不影响整体返回。
    * force 时绕过总览缓存与逐城市实况缓存，全量重抓（用于手动刷新）。
+   * 抓取结果为空（全部失败）时不写入缓存，避免空结果污染 10 分钟 TTL 窗口。
    */
   async getOverview(force = false): Promise<WeatherNowMap> {
     if (!force) {
       const cached = this.overviewCache.get('all')
       if (cached) return cached
     }
+    // 单飞：总览缓存过期后并发请求共享同一次抓取（force 请求也复用，避免风暴）
+    if (this.overviewInFlight) return this.overviewInFlight
+    this.overviewInFlight = this.fetchOverview(force)
+    try {
+      return await this.overviewInFlight
+    } finally {
+      this.overviewInFlight = null
+    }
+  }
 
+  private async fetchOverview(force: boolean): Promise<WeatherNowMap> {
     const cities = cityStore.all
     const pending: string[] = []
     const map: WeatherNowMap = {}
@@ -133,7 +149,10 @@ export class WeatherService {
     if (failed > 0) {
       console.warn(`[overview] 共 ${failed}/${pending.length} 个城市实况抓取失败：${failedIds.join(', ')}`)
     }
-    this.overviewCache.set('all', map)
+    // 仅在有成功结果时写入缓存：全部失败时保留旧缓存，避免空 map 被缓存 10 分钟
+    if (Object.keys(map).length > 0) {
+      this.overviewCache.set('all', map)
+    }
     return map
   }
 

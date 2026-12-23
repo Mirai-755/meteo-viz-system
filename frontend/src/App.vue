@@ -5,24 +5,41 @@
  * - 顶部要素选择条切换着色要素（切换时保持缩放不变）
  * - 点击城市 -> 在城市附近弹出天气标签（可 × 关闭）-> 可打开右侧详细面板
  */
-import { onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useWeatherStore } from '@/stores/weather'
 import MapView from './components/MapView.vue'
 import ElementSelector from './components/ElementSelector.vue'
 import DetailPanel from './components/DetailPanel.vue'
 import RefreshButton from './components/RefreshButton.vue'
-import type { ElementKey } from '@/config/elements'
+import type { MapElementKey } from '@/config/elements'
 import type { CityInfo } from '@/types/weather'
 import { cityLabel } from '@/utils/cityName'
 
 const store = useWeatherStore()
 
-const element = ref<ElementKey>('temp')
+const element = ref<MapElementKey>('temp')
 const showDetail = ref(false)
 const searchKeyword = ref('')
 
 onMounted(() => {
   store.loadOverview()
+  // 启用实况自动刷新（间隔由 VITE_AUTO_REFRESH_MS 控制，缺省 10 分钟）
+  store.startAutoRefresh()
+  // 探测实际数据源，用于页脚来源标注
+  store.loadHealth()
+})
+
+onBeforeUnmount(() => {
+  store.stopAutoRefresh()
+})
+
+/** 页脚数据来源文案：按实际数据源标注，失败时给出错误提示而非静默展示 */
+const footerText = computed(() => {
+  if (store.overviewLoading) return '正在加载全国天气…'
+  if (store.overviewError) return `全国天气加载失败：${store.overviewError}`
+  if (store.providerName === 'mock') return '数据来源：内置模拟数据 · 点击城市查看天气'
+  if (store.providerName === 'qweather') return '数据来源：和风天气开放平台 · 点击城市查看天气'
+  return '点击城市查看天气'
 })
 
 function onCityClick(city: CityInfo) {
@@ -86,7 +103,7 @@ function onSearchSelect(item: any) {
     <DetailPanel v-if="showDetail" @close="closeDetail" />
 
     <footer class="footnote">
-      {{ store.overviewLoading ? '正在加载全国天气…' : '数据来源：和风天气开放平台（模拟数据）· 点击城市查看天气' }}
+      {{ footerText }}
     </footer>
   </div>
 </template>

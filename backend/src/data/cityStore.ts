@@ -4,8 +4,9 @@
  *   从前端 src/config/cities.ts 同步生成）
  * - 从 data/counties.json 加载县级行政区注册表（县/县级市/市辖区/旗等，
  *   数据来源和风天气官方 LocationList）
- * - 提供关键字检索能力；搜索与详情解析覆盖「地级市 + 县级市」，
- *   全国实况总览（getOverview）仍只使用地级市，避免上游调用量激增。
+ * - 提供关键字检索能力；搜索与详情解析覆盖「地级市 + 全部县级行政区（县/县级市/市辖区/旗）」，
+ *   全国实况总览（getOverview）仍只使用地级市，避免上游调用量激增；
+ *   地图渲染（点位 + 插值栅格）所需县级行政区值由前端从该观测场插值派生。
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -40,11 +41,11 @@ let COUNTIES: CityInfo[] = []
 try {
   COUNTIES = loadJson(COUNTY_FILE)
 } catch (e) {
-  // 县级市数据缺失不阻断服务，仅影响搜索覆盖范围
-  console.warn(`[cityStore] 县级市数据加载失败，仅用地级市：${e instanceof Error ? e.message : e}`)
+  // 县级行政区数据缺失不阻断服务，仅影响搜索覆盖范围
+  console.warn(`[cityStore] 县级行政区数据加载失败，仅用地级市：${e instanceof Error ? e.message : e}`)
 }
 
-/** 搜索与详情解析所用全量集合（地级市 + 县级市） */
+/** 搜索与详情解析所用全量集合（地级市 + 全部县级行政区） */
 const SEARCH_ALL = [...ALL, ...COUNTIES]
 const BY_ID = new Map<string, CityInfo>(SEARCH_ALL.map((c) => [c.id, c]))
 

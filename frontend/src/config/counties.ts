@@ -2,7 +2,8 @@
  * 全国县级行政区注册表（县 / 县级市 / 市辖区 / 自治县 / 旗等，共 2845 个）
  * 数据来源：和风天气官方 LocationList（China-City-List v202506200）。
  * id=LocationID，name=短名，adm1=省级，adm2=地级全名，lat/lon=中心坐标。
- * 仅用于城市搜索候选与详情查询；地图点位 / 插值 / 全国总览着色仍使用 config/cities.ts 的地级市注册表。
+ * 供城市搜索候选、详情查询与地图可视化（点位 + 插值 + 全国总览着色）共用；
+ * 实况数值由前端从地级市观测场插值派生（见 utils/deriveCounties.ts）。
  */
 import type { CityInfo } from '@/types/weather'
 

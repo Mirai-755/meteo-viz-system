@@ -87,6 +87,17 @@ const option = computed(() => ({
       data: props.data.pressure,
       itemStyle: { color: SERIES_COLORS.pressure },
     },
+    {
+      // 图例中已有「风速」但此前缺失对应系列导致勾选无效；补上（默认隐藏，图例开关控制）
+      name: '风速',
+      type: 'line' as const,
+      smooth: true,
+      symbol: 'circle',
+      symbolSize: 4,
+      yAxisIndex: 0,
+      data: props.data.wind,
+      itemStyle: { color: SERIES_COLORS.wind },
+    },
   ],
 }))
 </script>

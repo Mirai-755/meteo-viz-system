@@ -47,7 +47,12 @@ interface PendingEntry {
   colors: string[]
   width: number
   height: number
+  /** 兜底超时定时器：worker 死锁/消息丢失时回退主线程渲染，避免永久挂起 */
+  timeout?: ReturnType<typeof setTimeout>
 }
+
+/** 单次渲染兜底超时：超时视为 worker 无响应，回退主线程同步渲染 */
+const RENDER_TIMEOUT_MS = 15_000
 
 let worker: Worker | null = null
 let seq = 0
@@ -58,6 +63,13 @@ function canUseWorker(): boolean {
   return typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
 }
 
+function clearEntryTimeout(p: PendingEntry): void {
+  if (p.timeout) {
+    clearTimeout(p.timeout)
+    p.timeout = undefined
+  }
+}
+
 function getWorker(): Worker {
   if (!worker) {
     worker = new Worker(new URL('./interp.worker.ts', import.meta.url), { type: 'module' })
@@ -65,8 +77,13 @@ function getWorker(): Worker {
       const msg = e.data
       if (!msg || typeof msg.id !== 'number') return
       const p = pending.get(msg.id)
-      if (!p) return
+      if (!p) {
+        // 已被超时/清理兜底处理：迟到的位图直接释放，避免显存泄漏
+        if (msg.type === 'result' && msg.bitmap) msg.bitmap.close()
+        return
+      }
       pending.delete(msg.id)
+      clearEntryTimeout(p)
       if (msg.type === 'error') {
         fallback(p)
       } else {
@@ -74,10 +91,16 @@ function getWorker(): Worker {
       }
     }
     worker.onerror = () => {
-      // worker 崩了：所有挂起请求回退主线程
+      // worker 崩了：所有挂起请求回退主线程，并重建 worker 实例，
+      // 避免后续请求 postMessage 到已终止的 worker 导致永久无响应
       const entries = Array.from(pending.values())
       pending.clear()
-      for (const p of entries) fallback(p)
+      for (const p of entries) {
+        clearEntryTimeout(p)
+        fallback(p)
+      }
+      worker?.terminate()
+      worker = null
     }
   }
   return worker
@@ -136,17 +159,33 @@ export function renderInterpRasterAsync(
       return
     }
     const id = ++seq
-    pending.set(id, { ...base, resolve, reject })
+    const entry: PendingEntry = { ...base, resolve, reject }
+    pending.set(id, entry)
+    // 兜底超时：worker 死锁/消息丢失时回退主线程渲染，避免 Promise 永久挂起
+    entry.timeout = setTimeout(() => {
+      if (pending.delete(id)) fallback(entry)
+    }, RENDER_TIMEOUT_MS)
     const req: RenderRequest = { id, type: 'render', stations, colors, width: w, height: h }
-    wkr.postMessage(req)
+    try {
+      wkr.postMessage(req)
+    } catch {
+      clearEntryTimeout(entry)
+      pending.delete(id)
+      fallback(entry)
+    }
   })
 }
 
-/** 卸载时释放 worker 与挂起请求 */
+/** 卸载时释放 worker 与挂起请求（挂起请求以 reject 收尾，避免悬挂 Promise） */
 export function disposeInterpWorker(): void {
   if (worker) {
     worker.terminate()
     worker = null
   }
+  const entries = Array.from(pending.values())
   pending.clear()
+  for (const p of entries) {
+    clearEntryTimeout(p)
+    p.reject(new Error('插值渲染已取消'))
+  }
 }

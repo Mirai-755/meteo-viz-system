@@ -5,6 +5,7 @@ import { Router } from 'express'
 import { cityStore } from '../data/cityStore.js'
 import type { WeatherService } from '../services/weatherService.js'
 import type { CityInfo } from '../types.js'
+import { rateLimiter } from '../utils/rateLimit.js'
 import { BizError, ok } from '../utils/response.js'
 
 /** 解析 location 参数：支持 LocationID 与城市名 */
@@ -20,8 +21,24 @@ function isForce(query: unknown): boolean {
   return String(query ?? '') === '1' || String(query ?? '') === 'true'
 }
 
+/** force=1 专用限流（每 IP 每分钟最多 6 次）：force 绕过全部缓存，会触发最多 355 城全量抓取 */
+const forceLimiter = rateLimiter({
+  windowMs: 60_000,
+  max: 6,
+  key: (req) => `${req.ip ?? 'unknown'}:force`,
+})
+
 export function weatherRouter(service: WeatherService): Router {
   const router = Router()
+
+  // 仅对 force 请求计数，普通请求不受影响
+  router.use((req, _res, next) => {
+    if (isForce(req.query.force)) {
+      forceLimiter(req, _res, next)
+      return
+    }
+    next()
+  })
 
   router.get('/now', async (req, res, next) => {
     try {

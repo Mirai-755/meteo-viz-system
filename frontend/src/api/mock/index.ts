@@ -17,10 +17,10 @@ import { CITIES } from '@/config/cities'
 import { COUNTIES } from '@/config/counties'
 import { stripAdminSuffix } from '@/utils/cityName'
 
-/** 内置城市库（兼容旧引用，实际数据见 config/cities.ts，仅地级市，供全国总览着色） */
+/** 内置城市库（兼容旧引用，实际数据见 config/cities.ts，仅地级市观测场；县级市值由前端插值派生） */
 export const MOCK_CITIES = CITIES
 
-/** 全量可搜索城市（地级市 + 县级市），供搜索候选与详情生成 */
+/** 全量可搜索城市（地级市 + 全部县级行政区，含县 / 县级市 / 市辖区），供搜索候选与详情生成 */
 const ALL_CITIES: CityInfo[] = [...CITIES, ...COUNTIES]
 
 /** 简单可复现伪随机（mulberry32），以城市 id + 日期为种子 */
@@ -35,8 +35,14 @@ function seededRandom(seed: number): () => number {
   }
 }
 
+/** 本地日期（YYYY-MM-DD）：预报日期按本地时区展示，避免 UTC 跨日导致「今天」错一天 */
+function localDateStr(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
 function dateSeed(cityId: string): number {
-  const day = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+  const day = localDateStr(new Date()).replace(/-/g, '')
   return Number(cityId) * 31 + Number(day)
 }
 
@@ -83,7 +89,13 @@ function daylightTimes(lat: number): { sunrise: string; sunset: string } {
 }
 
 function findCity(id: string): CityInfo {
-  return ALL_CITIES.find((c) => c.id === id) ?? MOCK_CITIES[0]
+  const city = ALL_CITIES.find((c) => c.id === id)
+  if (!city) {
+    // 未知 LocationID 直接报错（与后端 mockProvider 行为一致），
+    // 不再静默回退北京生成「错误城市」的数据
+    throw new Error(`未收录的城市或 LocationID：${id}`)
+  }
+  return city
 }
 
 /** 生成单个城市的实况数据（纯函数、不含网络延迟，供 getNow 与 getAllNow 共用） */
@@ -212,7 +224,7 @@ export const mockApi: MockApi = {
       const lo = Math.round(base - 5 + offset)
       const dirs = ['北风', '东北风', '东风', '东南风', '南风', '西南风', '西风', '西北风']
       items.push({
-        fxDate: d.toISOString().slice(0, 10),
+        fxDate: localDateStr(d),
         tempMaxC: hi,
         tempMinC: lo,
         textDay: pickWeather(rand, hi),

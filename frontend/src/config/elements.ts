@@ -6,6 +6,9 @@
 
 export type ElementKey = 'temp' | 'humidity' | 'pressure' | 'wind' | 'precip' | 'vis'
 
+/** 地图要素选择：包含「无」（关闭所有可视化着色） */
+export type MapElementKey = ElementKey | 'none'
+
 export interface ElementMeta {
   key: ElementKey
   /** 中文名称 */

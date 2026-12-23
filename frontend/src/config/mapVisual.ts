@@ -5,7 +5,7 @@
  * 配合渲染层的 Bayer 抖动，避免 8-bit 上色时出现 banding（色带断层）。
  */
 import type { WeatherNow } from '@/types/weather'
-import type { ElementKey } from './elements'
+import type { ElementKey, MapElementKey } from './elements'
 
 export interface MapElement {
   key: ElementKey
@@ -102,7 +102,8 @@ export const MAP_ELEMENTS: MapElement[] = [
   },
 ]
 
-/** 按 key 查找地图要素配置 */
-export function mapElementOf(key: ElementKey): MapElement {
+/** 按 key 查找地图要素配置；key 为 'none' 时返回 null（关闭可视化） */
+export function mapElementOf(key: MapElementKey): MapElement | null {
+  if (key === 'none') return null
   return MAP_ELEMENTS.find((e) => e.key === key) ?? MAP_ELEMENTS[0]
 }

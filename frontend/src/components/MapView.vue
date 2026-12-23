@@ -2,7 +2,7 @@
 /**
  * 全屏中国地图主视图（Leaflet + 高德路网瓦片底图）：
  * - 真实地图底图（含路网与地名注记），叠加 china.json 合规省界（含台湾/九段线/南海诸岛）
- * - 全国地级市以上站点做 IDW 插值，生成半透明栅格覆盖层，颜色丝滑过渡
+ * - 全国地级市 + 县级行政区站点做 IDW 插值，生成半透明栅格覆盖层，颜色丝滑过渡
  * - 城市点位点击后在其附近弹出天气标签（可关闭，可进入详细预报）
  * - 切换要素仅重绘覆盖层与标签数值，不改变地图缩放比例
  */
@@ -23,11 +23,11 @@ import { windDirAngle } from '@/utils/windDir'
 import { renderInterpRasterAsync, disposeInterpWorker } from '@/utils/interpClient'
 import { RasterCanvasOverlay } from '@/utils/canvasOverlay'
 import CityPopup from './CityPopup.vue'
-import type { ElementKey } from '@/config/elements'
+import type { MapElementKey } from '@/config/elements'
 import type { CityInfo, WeatherNow, WeatherNowMap } from '@/types/weather'
 
 const props = defineProps<{
-  element: ElementKey
+  element: MapElementKey
   overview: WeatherNowMap
 }>()
 
@@ -58,12 +58,15 @@ const ZOOM_STEPS: Array<{ maxZoom: number; perProvince: number }> = [
   { maxZoom: 8, perProvince: 8 },
 ]
 
-/** 插值站点全量（地级市真实观测 + 县级市派生值），供 buildStations 遍历 */
+/**
+ * 插值站点全量（地级市真实观测 + 全部县级行政区派生值），供 buildStations 遍历。
+ * 县 / 县级市 / 市辖区共同参与插值渲染。
+ */
 const ALL_STATIONS: CityInfo[] = [...CITIES, ...COUNTIES]
 
 /**
- * 县级市缩放阶梯：zoom 越大县级市越密（按所属地级市 adm2 分组，每组取前 N）。
- * 全国视野（zoom≤7）不显示县级市，避免点位过密遮挡；放大到省市后逐级展开。
+ * 县级行政区点位缩放阶梯：zoom 越大点位越密（按所属地级市 adm2 分组，每组取前 N）。
+ * 全国视野（zoom≤7）不显示县级点位，避免过密遮挡；放大到省市后逐级展开。
  */
 const COUNTY_ZOOM_STEPS: Array<{ maxZoom: number; perAdm2: number }> = [
   { maxZoom: 7, perAdm2: 0 },
@@ -128,7 +131,7 @@ function citiesForZoom(zoom: number): CityInfo[] {
   return result
 }
 
-/** 按缩放级别返回应显示的县级市（按所属地级市 adm2 分组，每组取前 N；zoom≤7 返回空） */
+/** 按缩放级别返回应显示的县级行政区点位（县 / 县级市 / 市辖区，按所属地级市 adm2 分组，每组取前 N；zoom≤7 返回空） */
 function countiesForZoom(zoom: number): CityInfo[] {
   let perAdm2 = Number.MAX_SAFE_INTEGER
   for (const step of COUNTY_ZOOM_STEPS) {
@@ -196,6 +199,7 @@ function cityPinIcon(opts: CityPinOptions): L.DivIcon {
 /** 由总览数据构建插值站点（地级市真实观测 + 县级市派生值，共同参与插值着色） */
 function buildStations(): Station[] {
   const el = curElement.value
+  if (!el) return []
   const st: Station[] = []
   for (const c of ALL_STATIONS) {
     const now = props.overview[c.id]
@@ -211,8 +215,21 @@ let rasterSeq = 0
 async function updateOverlay() {
   if (!map) return
   const el = curElement.value
+  // 「无」：关闭可视化，移除覆盖层与图例
+  if (!el) {
+    overlay?.remove()
+    overlay = null
+    legend.value = null
+    return
+  }
   const stations = buildStations()
-  if (!stations.length) return
+  if (!stations.length) {
+    // 无可用数据（如总览为空）：移除旧覆盖层与图例，避免地图残留过期颜色误导用户
+    overlay?.remove()
+    overlay = null
+    legend.value = null
+    return
+  }
 
   const seq = ++rasterSeq
 
@@ -228,7 +245,12 @@ async function updateOverlay() {
     console.error('[interp] 栅格渲染失败', e)
     return null
   })
-  if (!result || seq !== rasterSeq) return // 过期结果直接丢弃
+  if (!result) return
+  if (seq !== rasterSeq) {
+    // 过期结果直接丢弃，并释放位图，避免频繁切换要素时显存泄漏
+    result.bitmap.close()
+    return
+  }
 
   const bounds = L.latLngBounds(
     [RASTER_BOUNDS.south, RASTER_BOUNDS.west],
@@ -263,14 +285,14 @@ function renderCities() {
 
   for (const c of visible) {
     const now = props.overview[c.id]
-    const val = now ? el.get(now) : null
+    const val = el && now ? el.get(now) : null
     const isMajor = majorIds.has(c.id)
     const isSel = c.id === selectedId
-    const label = val != null ? `${c.name} ${val.toFixed(el.decimals)}${el.unit}` : c.name
+    const label = val != null && el ? `${c.name} ${val.toFixed(el.decimals)}${el.unit}` : c.name
 
     // 单个 divIcon 承载「图标 + 常驻标签」，点击进详情（无独立 tooltip / 热区）
     const icon =
-      el.key === 'wind' && now
+      el && el.key === 'wind' && now
         ? cityPinIcon({
             label,
             arrowSize: 18,
@@ -293,7 +315,7 @@ function renderCities() {
       .addTo(cityLayer!)
   }
 
-  // 县级市点位（zoom≥8 才显示，按所属地级市密度控制；无 hover，仅点击进详情）
+  // 县级行政区点位（zoom≥8 才显示，按所属地级市密度控制；无 hover，仅点击进详情）
   const counties = countiesForZoom(zoom)
   const selCounty = COUNTIES.find((c) => c.id === selectedId)
   if (selCounty && !counties.some((c) => c.id === selectedId)) counties.push(selCounty)
@@ -301,13 +323,13 @@ function renderCities() {
   for (const c of counties) {
     const now = props.overview[c.id]
     if (!now) continue
-    const val = el.get(now)
+    const val = el ? el.get(now) : null
     const isSel = c.id === selectedId
-    const label = `${c.name} ${val.toFixed(el.decimals)}${el.unit}`
+    const label = val != null && el ? `${c.name} ${val.toFixed(el.decimals)}${el.unit}` : c.name
 
     // 单个 divIcon 承载「图标 + 常驻标签」，点击进详情（无独立 tooltip）
     const icon =
-      el.key === 'wind'
+      el && el.key === 'wind'
         ? cityPinIcon({
             label,
             arrowSize: 14,
@@ -348,11 +370,16 @@ function openWeatherPopup(city: CityInfo) {
       className: 'city-weather-popup',
       maxWidth: 340,
     })
+    // 弹窗关闭时卸载内部 Vue 应用，避免实例滞留
+    popup.on('remove', () => {
+      popupApp?.unmount()
+      popupApp = null
+    })
   }
   popup.setLatLng([city.lat, city.lon]).setContent(mountPopup(city)).openOn(map)
 }
 
-/** 将 CityPopup 组件渲染进 popup 容器（now 随总览数据响应式更新） */
+/** 将 CityPopup 组件渲染进 popup 容器（now 与详情共用 store.nowOf：真实观测优先、总览兜底） */
 function mountPopup(city: CityInfo): HTMLElement {
   const container = document.createElement('div')
   if (popupApp) {
@@ -363,7 +390,8 @@ function mountPopup(city: CityInfo): HTMLElement {
     {
       props: ['city'],
       setup(pp) {
-        const now = computed<WeatherNow | null>(() => props.overview[pp.city.id] ?? null)
+        // 与详情面板共用 nowOf：详情真实观测加载后即时同步，否则回退地图总览（含县级行政区插值派生值）
+        const now = computed<WeatherNow | null>(() => store.nowOf(pp.city.id))
         const onClose = () => {
           if (popup && map) map.closePopup()
         }
